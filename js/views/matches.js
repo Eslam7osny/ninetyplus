@@ -1,0 +1,378 @@
+import {
+  LEAGUES, addDays, esc, formatDateLabel, formatLocalTime, getExactScoreboard, getNearestScoreboard,
+  localYYYYMMDDOfISO, parseYYYYMMDD, setLoadedMatchesForLeagues, toYYYYMMDD,
+} from "../api.js";
+import {
+  getActiveFilter, getFavoriteClub, getSelectedDate, isStarred, setActiveFilter,
+  setFavoriteClub, setSelectedDate, toggleStar,
+} from "../store.js";
+
+const FILTERS = ["All", "LIVE", "Upcoming", "Finished", "My Favorites"];
+const FILTER_KEY = { LIVE: "live", Upcoming: "upcoming", Finished: "finished" };
+
+export function mountMatches(root) {
+  let selectedDate = getSelectedDate() && parseYYYYMMDD(getSelectedDate()) ? getSelectedDate() : toYYYYMMDD();
+  let filter = FILTERS.includes(getActiveFilter()) ? getActiveFilter() : "All";
+  let groups = []; // { league, data:{matches,effectiveDate,isFallback}|null, error }
+  let loading = true;
+  let loadError = false;
+  let mounted = true;
+  let pulseTimer = null;
+  let secondsToPulse = 60;
+  let pendingJumpKey = null;
+  let loadSeq = 0; // stale-load guard: rapid date changes can never overwrite newer results
+  const nearestLeagues = new Set(); // leagues where the user explicitly opted into "Show Nearest Matchday"
+  const expanded = new Set(LEAGUES.map((l) => l.slug));
+
+  const todayStr = () => toYYYYMMDD(new Date());
+  const allMatches = () => groups.flatMap((g) => g.data?.matches || []);
+  const liveCount = () => allMatches().filter((m) => m.status === "live").length;
+  const isFavMatch = (m) => {
+    const fav = getFavoriteClub();
+    return !!fav && (String(m.home.id) === String(fav.id) || String(m.away.id) === String(fav.id));
+  };
+  const visibleInGroup = (g) => {
+    const list = g.data?.matches || [];
+    if (filter === "All") return list;
+    if (filter === "My Favorites") return list.filter((m) => isStarred(m.key) || isFavMatch(m));
+    return list.filter((m) => m.status === FILTER_KEY[filter]);
+  };
+  const filterCounts = () => ({
+    All: allMatches().length,
+    LIVE: liveCount(),
+    Upcoming: allMatches().filter((m) => m.status === "upcoming").length,
+    Finished: allMatches().filter((m) => m.status === "finished").length,
+    "My Favorites": allMatches().filter((m) => isStarred(m.key) || isFavMatch(m)).length,
+  });
+
+  // ---------- rendering ----------
+  function dateStripHtml() {
+    const base = parseYYYYMMDD(selectedDate) || new Date();
+    const cells = [];
+    for (let off = -3; off <= 3; off++) {
+      const d = addDays(base, off);
+      const ds = toYYYYMMDD(d);
+      const isSel = ds === selectedDate;
+      const isToday = ds === todayStr();
+      const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(d);
+      const month = new Intl.DateTimeFormat(undefined, { month: "short" }).format(d);
+      cells.push(`<button type="button" data-date="${ds}" aria-pressed="${isSel}" class="shrink-0 w-[62px] rounded-xl px-1 py-2 text-center border transition ${isSel ? "bg-[rgba(0,240,255,0.12)] border-[#00F0FF]/50 text-white" : "border-white/[0.07] text-slate-400 hover:text-white hover:bg-white/[0.04]"}">
+        <span class="block text-[10px] font-display uppercase tracking-wider ${isSel ? "text-[#00F0FF]" : "text-slate-500"}">${weekday}</span>
+        <span class="block font-display font-bold text-lg leading-tight">${d.getDate()}</span>
+        <span class="block text-[10px] text-slate-500">${month}${isToday ? ' · <span class="text-[#10B981] font-semibold">Today</span>' : ""}</span>
+      </button>`);
+    }
+    return cells.join("");
+  }
+
+  function toolbarHtml() {
+    const counts = filterCounts();
+    const anyEmptyLeague = !loading && groups.length > 0 && groups.some((g) => !g.error && g.data && !g.data.matches.length && !nearestLeagues.has(g.league.slug));
+    const anyNearest = groups.some((g) => g.data?.isFallback);
+    const calValue = `${selectedDate.slice(0, 4)}-${selectedDate.slice(4, 6)}-${selectedDate.slice(6, 8)}`;
+    return `
+    <div class="glass rounded-2xl p-3 sm:p-4 pp-enter">
+      <div class="flex items-center gap-2 overflow-x-auto pp-no-scrollbar pb-1" role="group" aria-label="Choose date">
+        ${dateStripHtml()}
+        <label class="shrink-0 ml-1 flex flex-col gap-1">
+          <span class="text-[10px] font-display uppercase tracking-wider text-slate-500 pl-1">Calendar</span>
+          <input id="pp-cal" type="date" value="${calValue}" class="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50" aria-label="Pick a date">
+        </label>
+        ${selectedDate !== todayStr() ? `<button type="button" data-today class="shrink-0 self-end rounded-xl px-3 py-2.5 text-sm font-semibold border border-[#10B981]/40 text-[#10B981] hover:bg-[#10B981]/10 transition">Today</button>` : ""}
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        ${FILTERS.map((f) => `<button type="button" data-filter="${esc(f)}" aria-pressed="${filter === f}" class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${filter === f ? (f === "LIVE" ? "bg-[#FF2E63] border-[#FF2E63] text-white" : "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold") : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}">
+          ${f === "LIVE" && counts.LIVE ? '<span class="live-dot w-1.5 h-1.5 rounded-full bg-white"></span>' : ""}${esc(f)}
+          <span class="text-[11px] font-display ${filter === f ? "opacity-80" : "text-slate-500"}">${counts[f] ?? 0}</span>
+        </button>`).join("")}
+        <span class="ml-auto flex items-center gap-3">
+          ${anyEmptyLeague ? `<button type="button" data-nearest-all class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition" title="Load the nearest real matchday for leagues with no matches on this date">Show Nearest Matchday</button>` : ""}
+          <span id="pp-pulse-chip" class="${liveCount() ? "flex" : "hidden"} items-center gap-2 text-xs font-display text-slate-300 border border-[#FF2E63]/35 rounded-full px-2.5 py-1">
+            <span class="live-dot w-1.5 h-1.5 rounded-full"></span><span>Live Pulse · <span id="pp-pulse-label">60s</span></span>
+          </span>
+          <button type="button" data-refresh class="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#00F0FF]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
+            <svg class="${loading ? "pp-spinning" : ""}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
+            Refresh Live Data
+          </button>
+        </span>
+      </div>
+      <p class="text-xs text-slate-500 mt-2.5">Showing matches on <span class="text-slate-300 font-medium">${esc(formatDateLabel(selectedDate))}</span> only${anyNearest ? ' · <span class="text-amber-300">nearest-matchday</span> fixtures are badged with their real date on every row' : ""} · times in your local timezone</p>
+    </div>`;
+  }
+
+  function teamCell(m, side) {
+    const team = m[side];
+    const fav = getFavoriteClub();
+    const isFav = fav && String(team.id) === String(fav.id);
+    const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" onerror="this.remove()" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
+    const name = `<span class="truncate ${isFav ? "text-white font-bold" : "text-slate-200 font-medium"}"><span class="sm:hidden">${esc(team.abbr || team.shortName)}</span><span class="hidden sm:inline">${esc(team.shortName)}</span></span>`;
+    const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="hidden md:inline shrink-0 opacity-60 hover:opacity-100 hover:text-[#00F0FF] text-slate-500 transition text-sm leading-none">◎</button>` : "";
+    if (side === "home") return `<div class="flex items-center justify-end gap-2 min-w-0 text-right">${pinBtn}${name}${logo}</div>`;
+    return `<div class="flex items-center gap-2 min-w-0">${logo}${name}${pinBtn}</div>`;
+  }
+
+  function matchRow(m, isNearest = false) {
+    const starred = isStarred(m.key);
+    let timeHtml;
+    if (m.status === "live") timeHtml = `<span class="flex items-center gap-1.5 text-[#FF2E63] font-display font-bold text-sm"><span class="live-dot w-1.5 h-1.5 rounded-full shrink-0"></span>${esc(m.displayClock || "LIVE")}</span><span class="block text-[10px] text-slate-500 mt-0.5">Live</span>`;
+    else if (m.status === "finished") timeHtml = `<span class="font-display font-semibold text-slate-300 text-sm">${esc(m.statusDetail)}</span><span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatLocalTime(m.dateISO))}</span>`;
+    else timeHtml = `<span class="font-display font-semibold text-white text-sm">${esc(formatLocalTime(m.dateISO))}</span>${isNearest ? "" : `<span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || selectedDate))}</span>`}`;
+    const score = /cancel|postpon/i.test(m.statusDetail || "")
+      ? `<span class="font-display text-slate-600 text-sm font-bold">—</span>`
+      : m.status === "upcoming"
+      ? `<span class="font-display text-slate-600 text-sm font-bold">VS</span>`
+      : `<span class="font-display font-bold text-lg sm:text-xl ${m.status === "live" ? "text-[#FF2E63]" : "text-white"}">${m.home.score ?? 0}<span class="text-slate-600 mx-1">–</span>${m.away.score ?? 0}</span>`;
+    const actualDate = localYYYYMMDDOfISO(m.dateISO) || "";
+    const actualBadge = isNearest ? `<span class="mt-1 inline-block text-[9px] font-display font-bold text-amber-300 border border-amber-300/40 rounded px-1 py-px whitespace-nowrap" title="Actual match date (nearest matchday)">${esc(formatDateLabel(actualDate))}</span>` : "";
+    return `<article id="match-${esc(m.key.replaceAll(":", "-"))}" data-match-key="${esc(m.key)}" data-match-league="${esc(m.leagueSlug)}" data-match-id="${esc(m.id)}" data-actual-date="${esc(actualDate)}" data-is-nearest="${isNearest}" tabindex="0" role="button" aria-label="${esc(m.home.name)} versus ${esc(m.away.name)}${isNearest ? ` on ${esc(formatDateLabel(actualDate))}` : ""}" class="pp-match-row cursor-pointer flex items-center gap-1.5 sm:gap-3 px-3 sm:px-4 py-3 border-b border-white/[0.05] last:border-b-0">
+      <div class="w-[52px] sm:w-[84px] shrink-0">${timeHtml}${actualBadge}</div>
+      <div class="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-3 min-w-0">
+        ${teamCell(m, "home")}
+        <div class="min-w-[42px] sm:min-w-[64px] text-center">${score}</div>
+        ${teamCell(m, "away")}
+      </div>
+      <span class="hidden xl:block w-44 shrink-0 text-right text-[11px] text-slate-500 truncate" title="${esc(m.venue)}">${esc(m.venue)}</span>
+      <button type="button" data-star="${esc(m.key)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} match ${esc(m.home.shortName)} versus ${esc(m.away.shortName)}" title="${starred ? "Starred — tap to remove" : "Star this match"}" class="shrink-0 w-9 h-9 grid place-items-center rounded-lg text-lg leading-none transition hover:bg-white/[0.06] ${starred ? "pp-star-on" : "text-slate-600 hover:text-amber-300"}">★</button>
+    </article>`;
+  }
+
+  function groupsHtml() {
+    if (loading && !groups.length) {
+      return `<div class="space-y-3 mt-4" aria-label="Loading matches">${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4"><div class="pp-skeleton h-4 w-44 rounded"></div><div class="pp-skeleton h-12 rounded-xl mt-3"></div><div class="pp-skeleton h-12 rounded-xl mt-2"></div></div>`).join("")}<p class="text-sm text-slate-400 text-center pt-1">Fetching live fixtures from ESPN…</p></div>`;
+    }
+    if (loadError) {
+      return `<div class="glass rounded-2xl mt-4 px-5 py-10 text-center pp-enter">
+        <p class="font-display font-bold text-white text-lg">ESPN unreachable</p>
+        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">Live fixtures couldn’t be loaded. Check your connection, then try again — the sidebar API indicator will show when ESPN responds.</p>
+        <button type="button" data-refresh class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
+      </div>`;
+    }
+    const blocks = groups.map((g) => {
+      const visible = visibleInGroup(g);
+      const total = g.data?.matches?.length || 0;
+      if (filter !== "All" && visible.length === 0) return "";
+      const open = expanded.has(g.league.slug);
+      const liveN = (g.data?.matches || []).filter((m) => m.status === "live").length;
+      const fallbackBadge = g.data?.isFallback ? `<span class="text-[10px] font-display font-semibold text-amber-300 border border-amber-300/30 rounded-full px-2 py-0.5 shrink-0" title="No matches on the selected date — showing nearest matchday">Nearest · ${esc(formatDateLabel(g.data.effectiveDate))}</span>` : "";
+      let body;
+      if (g.error) body = `<div class="px-4 py-5 text-sm text-slate-400 flex flex-wrap items-center gap-3">Couldn’t load this league right now.<button type="button" data-retry-league="${esc(g.league.slug)}" class="font-semibold text-[#00F0FF] hover:brightness-125">Retry</button></div>`;
+      else if (!total) body = nearestLeagues.has(g.league.slug)
+        ? `<p class="px-4 py-5 text-sm text-slate-500">No nearest matchday available for this league right now.</p>`
+        : `<div class="px-4 py-5 flex flex-wrap items-center gap-x-4 gap-y-2"><p class="text-sm text-slate-400">No matches on <span class="text-white font-medium">${esc(formatDateLabel(selectedDate))}</span> in ${esc(g.league.name)}.</p><button type="button" data-nearest-league="${esc(g.league.slug)}" class="rounded-lg px-3 py-1.5 text-xs font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition">Show Nearest Matchday</button></div>`;
+      else if (!visible.length) body = `<p class="px-4 py-5 text-sm text-slate-500">No matches in this filter for ${esc(formatDateLabel(g.data.effectiveDate))}.</p>`;
+      else body = visible.map((m) => matchRow(m, g.data?.isFallback)).join("");
+      return `<section id="league-${esc(g.league.slug)}" data-league-group="${esc(g.league.slug)}" class="glass rounded-2xl overflow-hidden pp-enter">
+        <button type="button" data-collapse="${esc(g.league.slug)}" aria-expanded="${open}" class="w-full flex items-center gap-2.5 px-4 py-3.5 text-left hover:bg-white/[0.03] transition">
+          <svg class="shrink-0 text-slate-400 transition-transform ${open ? "" : "-rotate-90"}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+          <span class="w-2 h-2 rounded-full shrink-0" style="background:${g.league.accent}"></span>
+          <span class="font-display font-bold text-white tracking-wide truncate min-w-0">${esc(g.league.name)}</span>
+          ${liveN ? `<span class="flex items-center gap-1.5 text-[10px] font-display font-bold text-[#FF2E63] shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>${liveN} LIVE</span>` : ""}
+          ${fallbackBadge}
+          <span class="ml-auto text-xs text-slate-500 font-display shrink-0 hidden sm:inline">${visible.length}${filter !== "All" ? ` / ${total}` : ""} match${total === 1 ? "" : "es"}</span>
+        </button>
+        ${open ? `<div>${body}</div>` : ""}
+      </section>`;
+    }).join("");
+
+    const anyVisible = groups.some((g) => visibleInGroup(g).length > 0);
+    if (!blocks || !anyVisible) {
+      if (filter === "All" && blocks) {
+        // Per-league cards already carry "No matches on <date>" + Show Nearest Matchday.
+        return `<div class="space-y-3.5 mt-4">${blocks}</div>`;
+      }
+      return `<div class="glass rounded-2xl mt-4 px-5 py-10 text-center pp-enter">
+        <p class="text-4xl text-slate-600" aria-hidden="true">◎</p>
+        <p class="font-display font-bold text-white text-lg mt-2">No matches found</p>
+        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${filter === "My Favorites" ? "Star matches with ★ or pin a club, then they’ll show up here." : `Nothing scheduled for ${esc(formatDateLabel(selectedDate))} in this filter. Try another date.`}</p>
+        <button type="button" data-today class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition">Jump to today</button>
+      </div>`;
+    }
+    return `<div class="space-y-3.5 mt-4">${blocks}</div>`;
+  }
+
+  function render() {
+    if (!mounted) return;
+    const y = window.scrollY;
+    root.innerHTML = `
+      <div class="space-y-0">
+        ${toolbarHtml()}
+        <div id="pp-groups">${groupsHtml()}</div>
+      </div>`;
+    if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
+    applyPendingJump();
+  }
+
+  function applyPendingJump() {
+    if (!pendingJumpKey) return;
+    const key = pendingJumpKey;
+    pendingJumpKey = null;
+    const rowId = `match-${key.replaceAll(":", "-")}`;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(rowId);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.style.boxShadow = "inset 0 0 0 1px rgba(0,240,255,0.55), 0 0 24px rgba(0,240,255,0.15)";
+      el.style.background = "rgba(0,240,255,0.06)";
+      setTimeout(() => { if (el.isConnected) { el.style.boxShadow = ""; el.style.background = ""; } }, 2400);
+    });
+  }
+
+  // ---------- data ----------
+  async function loadLeague(league, date, bypass) {
+    try {
+      // Exact selected date by default; nearest ONLY for leagues the user opted in.
+      const fetcher = nearestLeagues.has(league.slug) ? getNearestScoreboard : getExactScoreboard;
+      const data = await fetcher(league.slug, date, { bypassCache: bypass });
+      return { league, data, error: false };
+    } catch {
+      return { league, data: null, error: true };
+    }
+  }
+
+  function syncRegistryAndPulse() {
+    const slugs = groups.map((g) => g.league.slug);
+    setLoadedMatchesForLeagues(allMatches(), slugs);
+    window.dispatchEvent(new CustomEvent("pp:live-count", { detail: { count: liveCount() } }));
+    if (liveCount() > 0 && mounted) startPulse(); else stopPulse();
+  }
+
+  async function load(bypass = false, keepGroups = false) {
+    const mySeq = ++loadSeq;
+    loading = true;
+    if (!keepGroups) { groups = []; loadError = false; } // never show the previous date's matches under a new date
+    if (!keepGroups) render();
+    const results = await Promise.allSettled(LEAGUES.map((l) => loadLeague(l, selectedDate, bypass)));
+    if (!mounted || mySeq !== loadSeq) return; // a newer date/load superseded this one
+    groups = results.map((r) => (r.status === "fulfilled" ? r.value : { league: LEAGUES[results.indexOf(r)], data: null, error: true }));
+    loadError = groups.every((g) => g.error);
+    loading = false;
+    syncRegistryAndPulse();
+    render();
+  }
+
+  function startPulse() {
+    if (pulseTimer) return;
+    secondsToPulse = 60;
+    pulseTimer = setInterval(async () => {
+      if (!mounted) return;
+      if (document.visibilityState !== "visible") return;
+      secondsToPulse -= 1;
+      const label = root.querySelector("#pp-pulse-label");
+      if (label) label.textContent = `${Math.max(0, secondsToPulse)}s`;
+      if (secondsToPulse > 0) return;
+      secondsToPulse = 60;
+      const liveLeagues = groups.filter((g) => (g.data?.matches || []).some((m) => m.status === "live"));
+      if (!liveLeagues.length) { stopPulse(); return; }
+      const refreshed = await Promise.allSettled(liveLeagues.map((g) => loadLeague(g.league, g.data?.requestedDate || selectedDate, true)));
+      if (!mounted) return;
+      refreshed.forEach((r, i) => { if (r.status === "fulfilled" && !r.value.error) groups[groups.indexOf(liveLeagues[i])] = r.value; });
+      syncRegistryAndPulse();
+      render();
+    }, 1000);
+  }
+  function stopPulse() {
+    if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
+    window.dispatchEvent(new CustomEvent("pp:live-count", { detail: { count: liveCount() } }));
+  }
+
+  function setDate(ds, bypass = false) {
+    if (!parseYYYYMMDD(ds)) return;
+    selectedDate = ds;
+    nearestLeagues.clear(); // nearest opt-in applies to one selected date only
+    setSelectedDate(ds);
+    expanded.clear(); LEAGUES.forEach((l) => expanded.add(l.slug));
+    load(bypass);
+  }
+
+  // ---------- events ----------
+  function onRefresh() { load(true, true); }
+  function onStarred() { if (mounted) render(); }
+  function onFavorite() { if (mounted) render(); }
+  function onLeagueJump(e) {
+    const slug = e.detail?.leagueSlug;
+    if (!slug || !mounted) return;
+    expanded.add(slug);
+    render();
+    requestAnimationFrame(() => document.getElementById(`league-${slug}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+  function onJumpToMatch(e) {
+    if (!mounted) return;
+    const { key, date } = e.detail || {};
+    if (!key) return;
+    pendingJumpKey = key;
+    const leagueSlug = key.split(":")[0];
+    expanded.add(leagueSlug);
+    if (date && date !== selectedDate) { setDate(date); }
+    else render();
+  }
+  window.addEventListener("pp:refresh", onRefresh);
+  window.addEventListener("pp:starred-changed", onStarred);
+  window.addEventListener("pp:favorite-changed", onFavorite);
+  window.addEventListener("pp:league-jump", onLeagueJump);
+  window.addEventListener("pp:jump-to-match", onJumpToMatch);
+
+  root.addEventListener("click", (e) => {
+    const star = e.target.closest("[data-star]");
+    if (star) { e.stopPropagation(); toggleStar(star.dataset.star); return; }
+    const pin = e.target.closest("[data-pin-team]");
+    if (pin) {
+      e.stopPropagation();
+      setFavoriteClub({ id: pin.dataset.pinTeam, name: pin.dataset.pinName, logo: pin.dataset.pinLogo, abbr: pin.dataset.pinAbbr, leagueSlug: pin.dataset.pinLeague, leagueName: pin.dataset.pinLeagueName });
+      return;
+    }
+    const dateBtn = e.target.closest("[data-date]");
+    if (dateBtn) { setDate(dateBtn.dataset.date); return; }
+    if (e.target.closest("[data-today]")) { setDate(todayStr()); return; }
+    const filterBtn = e.target.closest("[data-filter]");
+    if (filterBtn) { filter = filterBtn.dataset.filter; setActiveFilter(filter); render(); return; }
+    if (e.target.closest("[data-refresh]")) { load(true, true); return; }
+    const nearestLeagueBtn = e.target.closest("[data-nearest-league]");
+    if (nearestLeagueBtn) {
+      const slug = nearestLeagueBtn.dataset.nearestLeague;
+      const league = LEAGUES.find((l) => l.slug === slug);
+      if (league) {
+        nearestLeagues.add(slug);
+        expanded.add(slug);
+        const s = loadSeq;
+        loadLeague(league, selectedDate, false).then((res) => { if (!mounted || s !== loadSeq) return; const i = groups.findIndex((g) => g.league.slug === slug); if (i >= 0) groups[i] = res; loadError = groups.every((g) => g.error); syncRegistryAndPulse(); render(); });
+      }
+      return;
+    }
+    if (e.target.closest("[data-nearest-all]")) {
+      LEAGUES.forEach((l) => nearestLeagues.add(l.slug));
+      load(false, true);
+      return;
+    }
+    const retry = e.target.closest("[data-retry-league]");
+    if (retry) {
+      const league = LEAGUES.find((l) => l.slug === retry.dataset.retryLeague);
+      if (league) { const s = loadSeq; loadLeague(league, selectedDate, true).then((res) => { if (!mounted || s !== loadSeq) return; const i = groups.findIndex((g) => g.league.slug === league.slug); if (i >= 0) groups[i] = res; loadError = groups.every((g) => g.error); syncRegistryAndPulse(); render(); }); }
+      return;
+    }
+    const collapse = e.target.closest("[data-collapse]");
+    if (collapse) { const s = collapse.dataset.collapse; expanded.has(s) ? expanded.delete(s) : expanded.add(s); render(); return; }
+    const row = e.target.closest("[data-match-key]");
+    if (row) location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`;
+  });
+  root.addEventListener("keydown", (e) => {
+    const row = e.target.closest?.("[data-match-key]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`; }
+  });
+  root.addEventListener("change", (e) => {
+    if (e.target.id === "pp-cal" && e.target.value) setDate(e.target.value.replaceAll("-", ""));
+  });
+
+  render();
+  load(false);
+
+  return function unmount() {
+    mounted = false;
+    stopPulse();
+    window.removeEventListener("pp:refresh", onRefresh);
+    window.removeEventListener("pp:starred-changed", onStarred);
+    window.removeEventListener("pp:favorite-changed", onFavorite);
+    window.removeEventListener("pp:league-jump", onLeagueJump);
+    window.removeEventListener("pp:jump-to-match", onJumpToMatch);
+    window.dispatchEvent(new CustomEvent("pp:live-count", { detail: { count: 0 } }));
+  };
+}
