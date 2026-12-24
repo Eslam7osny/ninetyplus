@@ -1,10 +1,11 @@
 import { esc } from "./api.js";
 import { mountMatches } from "./views/matches.js";
 import { mountMatchDetail } from "./views/matchDetail.js";
+import { mountStandings } from "./views/standings.js";
+import { mountClub } from "./views/club.js";
 
 const PLACEHOLDERS = {
-  players: { title: "Players Explorer", sprint: "Sprint 2", text: "Browse real rosters by league and club, with search and position filters — landing in the next sprint." },
-  standings: { title: "Leagues & Standings", sprint: "Sprint 3", text: "Live tables for the top five leagues and the Champions League, with zone colors and the knockout bracket — landing in Sprint 3." },
+  players: { title: "Players Explorer", sprint: "Next sprint", text: "Browse real rosters by league and club, with search and position filters — landing in the next sprint." },
   news: { title: "News & Transfers", sprint: "Sprint 4", text: "Daily ESPN headlines across the top leagues with transfer and injury filters — landing in Sprint 4." },
 };
 
@@ -16,6 +17,7 @@ function parseRoute() {
   if (head === "match") return { route: "match", parts };
   if (head === "player") return { route: "player", parts };
   if (head === "club") return { route: "club", parts };
+  if (head === "standings") return { route: "standings", parts };
   if (PLACEHOLDERS[head]) return { route: head, parts };
   return { route: "matches", parts };
 }
@@ -52,9 +54,17 @@ export function startRouter(viewRoot) {
         viewRoot.innerHTML = placeholderHtml("Match not found", "Match Center", "This match link is incomplete. Head back to the Matches Hub and open a fixture from there.");
       }
     } else if (route === "player") {
-      viewRoot.innerHTML = placeholderHtml("Player Profile", "Sprint 2", "Player bio, pitch position graphic, club rank and the shareable Cyber Card arrive in Sprint 2.");
+      viewRoot.innerHTML = placeholderHtml("Player Profile", "Next sprint", "Player bio, pitch position graphic, club rank and the shareable Cyber Card arrive in a later sprint.");
+    } else if (route === "standings") {
+      cleanup = mountStandings(viewRoot) || null;
     } else if (route === "club") {
-      viewRoot.innerHTML = placeholderHtml("Club Hub", "Sprint 3", "Full squad roster, coach, last five results and next five fixtures for this club arrive in Sprint 3.");
+      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
+      const clubTeamId = parts[2] ? decodeURIComponent(parts[2]) : "";
+      if (leagueSlug && clubTeamId) {
+        cleanup = mountClub(viewRoot, leagueSlug, clubTeamId) || null;
+      } else {
+        viewRoot.innerHTML = placeholderHtml("Club not found", "Club Hub", "This club link is incomplete. Head back to the Matches Hub and open a club from there.");
+      }
     } else {
       const p = PLACEHOLDERS[route];
       viewRoot.innerHTML = placeholderHtml(p.title, p.sprint, p.text);

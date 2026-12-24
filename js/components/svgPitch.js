@@ -35,7 +35,7 @@ function pitchLines() {
   <circle cx="${PX + PWID - 80}" cy="${CY}" r="42" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/>`;
 }
 
-function posGroup(p) {
+export function posGroup(p) {
   const ab = (p.posAbbr || "").toUpperCase();
   const nm = (p.position || "").toLowerCase();
   if (ab === "G" || ab === "GK" || nm.includes("goalkeeper")) return 0;

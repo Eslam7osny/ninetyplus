@@ -125,7 +125,7 @@ function normTeam(comp) {
     name: t.displayName || t.name || t.location || "TBD",
     shortName: t.shortDisplayName || t.name || t.abbreviation || "TBD",
     abbr: t.abbreviation || "",
-    logo: t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500-dark/${t.id}.png` : ""),
+    logo: t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
     score: Number.isNaN(score) && score !== null ? null : score,
     record: comp?.records?.find((r) => r.type === "total")?.summary || comp?.records?.[0]?.summary || "",
   };
@@ -234,9 +234,193 @@ export async function getRoster(leagueSlug, teamId, opts = {}) {
   return flat.filter((p) => p.id && p.name);
 }
 
-export async function getTeamSchedule(leagueSlug, teamId, opts = {}) {
-  const json = await fetchJson(`${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/schedule`, opts);
+export async function getTeamSchedule(leagueSlug, teamId, bypassCacheOrOpts = {}) {
+  const json = await fetchJson(`${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/schedule`, toOpts(bypassCacheOrOpts));
   return normalizeEvents(json, leagueSlug).sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO));
+}
+
+// ---------- Standings (NOTE: /apis/v2/, not /apis/site/v2/) ----------
+function toOpts(arg) {
+  if (typeof arg === "boolean") return { bypassCache: arg };
+  return arg && typeof arg === "object" ? arg : {};
+}
+function sanitizeColor(c) {
+  const s = String(c || "").replace(/^#+/, "#");
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : null;
+}
+/**
+ * getStandings(league, season?, bypassCacheOrOpts?)
+ * season = YYYY (e.g. 2025) or null/undefined for the current season.
+ */
+export async function getStandings(leagueSlug, season = null, bypassCacheOrOpts = {}) {
+  const url = `${BASE}/apis/v2/sports/soccer/${leagueSlug}/standings${season ? `?season=${season}` : ""}`;
+  const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
+  const seasonOptions = [...new Map((json?.seasons || []).map((s) => [s.year, { year: s.year, label: s.displayName || String(s.year) }])).values()]
+    .filter((s) => s.year);
+  const groups = (json?.children || []).map((child, gi) => ({
+    name: child?.name || "",
+    entries: (child?.standings?.entries || []).map((e, i) => {
+      const sm = {};
+      for (const st of e?.stats || []) if (st?.name) sm[st.name] = statNum(st);
+      const t = e?.team || {};
+      return {
+        rank: sm.rank ?? i + 1,
+        team: {
+          id: String(t.id || ""),
+          name: t.displayName || t.name || t.location || "Unknown",
+          shortName: t.shortDisplayName || t.name || "",
+          abbr: t.abbreviation || "",
+          logo: t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500-dark/${t.id}.png` : ""),
+        },
+        stats: {
+          P: sm.gamesPlayed ?? null, W: sm.wins ?? null, D: sm.ties ?? null, L: sm.losses ?? null,
+          GF: sm.pointsFor ?? null, GA: sm.pointsAgainst ?? null, GD: sm.pointDifferential ?? null, Pts: sm.points ?? null,
+        },
+        note: e?.note ? { description: e.note.description || "", color: sanitizeColor(e.note.color) } : null,
+        groupIndex: gi,
+      };
+    }),
+  })).filter((g) => g.entries.length);
+  return {
+    leagueSlug,
+    seasonYear: json?.season?.year ?? season ?? null,
+    seasonDisplay: json?.season?.displayName || "",
+    seasonOptions,
+    groups,
+  };
+}
+
+/** Rich roster for Club Hub: team, coach (when published), full squad. */
+export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) {
+  const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/roster`;
+  const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
+  const flat = [];
+  const push = (a) => flat.push({
+    id: String(a?.id || ""),
+    name: a?.displayName || a?.fullName || `${a?.firstName || ""} ${a?.lastName || ""}`.trim(),
+    shortName: a?.shortName || "",
+    jersey: a?.jersey ?? "",
+    position: a?.position?.name || "",
+    posAbbr: a?.position?.abbreviation || "",
+    height: a?.displayHeight || "",
+    age: statNum({ value: a?.age }) ?? null,
+    nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
+    flag: a?.flag?.href || "",
+    leagueSlug,
+    teamId: String(teamId),
+  });
+  for (const item of json?.athletes || []) {
+    if (Array.isArray(item?.items)) item.items.forEach(push);
+    else push(item);
+  }
+  const coachRaw = Array.isArray(json?.coach) ? json.coach[0] : json?.coach;
+  const coach = coachRaw ? { name: `${coachRaw.firstName || ""} ${coachRaw.lastName || ""}`.trim() || coachRaw.displayName || coachRaw.name || "" } : null;
+  return {
+    team: json?.team ? normTeam({ team: json.team }) : null,
+    coach: coach?.name ? coach : null,
+    players: flat.filter((p) => p.id && p.name),
+  };
+}
+
+const KO_ROUND_BY_SLUG = { "round-of-16": "r16", quarterfinals: "qf", semifinals: "sf", final: "final" };
+function koScore(comp) {
+  const s = comp?.score;
+  const v = typeof s === "object" && s !== null ? s.value : s;
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isNaN(n) ? null : n;
+}
+function parseKnockoutTies(rawEvents) {
+  const ties = { r16: [], qf: [], sf: [], final: [] };
+  const byKey = new Map();
+  for (const ev of rawEvents || []) {
+    const rk = KO_ROUND_BY_SLUG[String(ev?.season?.slug || "")];
+    if (!rk) continue;
+    const comp = ev?.competitions?.[0];
+    const comps = comp?.competitors || [];
+    const homeC = comps.find((c) => c.homeAway === "home") || comps[0];
+    const awayC = comps.find((c) => c.homeAway === "away") || comps[1];
+    if (!homeC?.team || !awayC?.team) continue;
+    const st = comp?.status?.type || {};
+    const status = st.completed || st.state === "post" ? "finished" : st.state === "in" ? "live" : "upcoming";
+    const leg = {
+      eventId: String(ev.id || ""),
+      dateISO: ev.date || comp?.date || "",
+      status,
+      home: normTeam(homeC), away: normTeam(awayC),
+      homeScore: koScore(homeC), awayScore: koScore(awayC),
+      homeShootout: koScore({ score: homeC.shootoutScore }), awayShootout: koScore({ score: awayC.shootoutScore }),
+    };
+    const key = `${rk}:${[String(homeC.team.id), String(awayC.team.id)].sort().join(":")}`;
+    if (!byKey.has(key)) byKey.set(key, { roundKey: rk, legs: [] });
+    byKey.get(key).legs.push(leg);
+  }
+  for (const tie of byKey.values()) {
+    tie.legs.sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO));
+    const first = tie.legs[0];
+    tie.home = first.home; tie.away = first.away;
+    const agg = new Map();
+    let allFinished = true;
+    for (const leg of tie.legs) {
+      if (leg.status !== "finished") allFinished = false;
+      if (leg.homeScore !== null && leg.awayScore !== null) {
+        agg.set(leg.home.id, (agg.get(leg.home.id) || 0) + leg.homeScore);
+        agg.set(leg.away.id, (agg.get(leg.away.id) || 0) + leg.awayScore);
+      }
+    }
+    tie.aggregate = agg.size ? { [tie.home.id]: agg.get(tie.home.id) ?? null, [tie.away.id]: agg.get(tie.away.id) ?? null } : null;
+    tie.status = tie.legs.some((l) => l.status === "live") ? "live" : allFinished ? "finished" : "upcoming";
+    tie.dateISO = tie.legs.at(-1)?.dateISO || "";
+    tie.winnerTeam = null;
+    if (tie.status === "finished" && tie.aggregate) {
+      const hAgg = tie.aggregate[tie.home.id], aAgg = tie.aggregate[tie.away.id];
+      if (hAgg !== null && aAgg !== null && hAgg !== aAgg) tie.winnerTeam = hAgg > aAgg ? tie.home : tie.away;
+      else {
+        const last = tie.legs.at(-1);
+        if (last.homeShootout !== null && last.awayShootout !== null && last.homeShootout !== last.awayShootout) {
+          tie.winnerTeam = last.homeShootout > last.awayShootout ? last.home : last.away;
+        }
+      }
+    }
+    ties[tie.roundKey].push(tie);
+  }
+  for (const rk of Object.keys(ties)) ties[rk].sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO));
+  const finalTie = ties.final[0];
+  return { ties, champion: finalTie?.winnerTeam || null, isKnockout: Object.values(ties).some((t) => t.length) };
+}
+/**
+ * Real UCL knockout fixtures for a season (seasonStartYear = e.g. 2025 for 2025-26).
+ * NOTE: ESPN's range scoreboard (?dates=YYYY0301-YYYY0615&limit=200) returns
+ * HTTP 400 on this feed for every span/limit variant (verified), and a 400
+ * response also logs a console error in Chrome. So the same Mar 1–Jun 15
+ * window is queried as exact single-date scoreboards (Tue/Wed/Sat matchdays),
+ * every request through the 5-min URL cache — identical real data, clean console.
+ * Returns { ties: {r16,qf,sf,final}, champion, isKnockout } with 2-legged
+ * ties combined into aggregates. Empty ties = knockout stage not played yet.
+ */
+export async function getUclKnockoutFixtures(seasonStartYear, bypassCacheOrOpts = {}) {
+  const opts = toOpts(bypassCacheOrOpts);
+  const y1 = Number(seasonStartYear) + 1;
+  const empty = { ties: { r16: [], qf: [], sf: [], final: [] }, champion: null, isKnockout: false };
+  if (!seasonStartYear || Number.isNaN(y1)) return empty;
+  const windowStart = `${y1}0301`;
+  if (windowStart > toYYYYMMDD()) return { ...empty, source: "pending" }; // knockout window hasn't begun
+  const dates = [];
+  for (let t = Date.UTC(y1, 2, 1); t <= Date.UTC(y1, 5, 15); t += 86400000) {
+    const d = new Date(t);
+    if ([2, 3, 6].includes(d.getUTCDay())) dates.push(`${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`);
+  }
+  const results = await Promise.allSettled(dates.map((d) => fetchJson(`${BASE}/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=${d}`, opts)));
+  const seen = new Set();
+  const scanned = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const ev of r.value?.events || []) {
+      if (ev?.id && !seen.has(ev.id)) { seen.add(ev.id); scanned.push(ev); }
+    }
+  }
+  const parsed = parseKnockoutTies(scanned);
+  return { ...parsed, source: "scan" };
 }
 
 // ---------- Match summary (Match Center) ----------

@@ -86,6 +86,11 @@ input[type="date"] { color-scheme: dark; }
 .pp-bar-home { background: linear-gradient(90deg, #0077FF, #00F0FF); box-shadow: 0 0 10px rgba(0,240,255,.55); }
 .pp-bar-away { background: linear-gradient(90deg, #EC4899, #8B5CF6); box-shadow: 0 0 12px rgba(236,72,153,.55); }
 .pp-pitch-svg text { font-family: "Chakra Petch", "Space Grotesk", sans-serif; }
+.pp-champion-badge {
+  background: linear-gradient(92deg, #FFE9A8, #FFC53D 55%, #E8A317);
+  border: 1px solid rgba(255,220,120,0.9);
+  box-shadow: 0 0 22px rgba(255,197,61,0.55), 0 0 46px rgba(255,197,61,0.22), inset 0 1px 0 rgba(255,255,255,0.5);
+}
 mark.pp-hl { background: rgba(0,240,255,.22); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 @media (prefers-reduced-motion: reduce) {

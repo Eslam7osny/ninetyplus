@@ -107,8 +107,11 @@ export function mountMatches(root) {
     const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" onerror="this.remove()" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
     const name = `<span class="truncate ${isFav ? "text-white font-bold" : "text-slate-200 font-medium"}"><span class="sm:hidden">${esc(team.abbr || team.shortName)}</span><span class="hidden sm:inline">${esc(team.shortName)}</span></span>`;
     const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="hidden md:inline shrink-0 opacity-60 hover:opacity-100 hover:text-[#00F0FF] text-slate-500 transition text-sm leading-none">◎</button>` : "";
-    if (side === "home") return `<div class="flex items-center justify-end gap-2 min-w-0 text-right">${pinBtn}${name}${logo}</div>`;
-    return `<div class="flex items-center gap-2 min-w-0">${logo}${name}${pinBtn}</div>`;
+    const clubLink = team.id
+      ? `<a href="#club/${esc(m.leagueSlug)}/${esc(team.id)}" class="flex items-center gap-2 min-w-0 ${side === "home" ? "justify-end text-right" : ""}" title="Open ${esc(team.name)} Club Hub">${side === "home" ? `${name}${logo}` : `${logo}${name}`}</a>`
+      : (side === "home" ? `${name}${logo}` : `${logo}${name}`);
+    if (side === "home") return `<div class="flex items-center justify-end gap-2 min-w-0 text-right">${pinBtn}${clubLink}</div>`;
+    return `<div class="flex items-center gap-2 min-w-0">${clubLink}${pinBtn}</div>`;
   }
 
   function matchRow(m, isNearest = false) {
@@ -312,6 +315,7 @@ export function mountMatches(root) {
   window.addEventListener("pp:jump-to-match", onJumpToMatch);
 
   root.addEventListener("click", (e) => {
+    if (e.target.closest('a[href^="#club/"]')) return; // club link: let the hash navigation happen
     const star = e.target.closest("[data-star]");
     if (star) { e.stopPropagation(); toggleStar(star.dataset.star); return; }
     const pin = e.target.closest("[data-pin-team]");
