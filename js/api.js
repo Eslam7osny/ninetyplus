@@ -125,7 +125,7 @@ function normTeam(comp) {
     name: t.displayName || t.name || t.location || "TBD",
     shortName: t.shortDisplayName || t.name || t.abbreviation || "TBD",
     abbr: t.abbreviation || "",
-    logo: t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || "",
+    logo: t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500-dark/${t.id}.png` : ""),
     score: Number.isNaN(score) && score !== null ? null : score,
     record: comp?.records?.find((r) => r.type === "total")?.summary || comp?.records?.[0]?.summary || "",
   };
@@ -237,6 +237,172 @@ export async function getRoster(leagueSlug, teamId, opts = {}) {
 export async function getTeamSchedule(leagueSlug, teamId, opts = {}) {
   const json = await fetchJson(`${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/schedule`, opts);
   return normalizeEvents(json, leagueSlug).sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO));
+}
+
+// ---------- Match summary (Match Center) ----------
+function statNum(stat) {
+  if (!stat) return null;
+  const raw = stat.value ?? stat.displayValue;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(String(raw).replace(/[%+,]/g, ""));
+  return Number.isNaN(n) ? null : n;
+}
+function normStats(teamEntry) {
+  const map = {};
+  for (const s of teamEntry?.statistics || []) {
+    if (s?.name) map[s.name] = { value: statNum(s), display: s.displayValue ?? "" };
+  }
+  return map;
+}
+function classifySummaryEvent(e, homeId) {
+  const t = String(e?.type?.type || "").toLowerCase();
+  const text = `${e?.text || ""} ${e?.shortText || ""}`;
+  let kind = null;
+  if (t === "substitution") kind = "sub";
+  else if ((t.includes("goal") && !/disallow|cancel/.test(t)) || t === "penalty---scored") kind = "goal"; // before red: "scoRED" contains "red"
+  else if (t.includes("red")) kind = "red";
+  else if (t.includes("yellow")) kind = "yellow";
+  else if (t.includes("var")) kind = "var";
+  else if (/^\s*VAR\b/.test(text) && t.includes("decision")) kind = "var";
+  if (!kind) return null;
+  const teamId = String(e?.team?.id || "");
+  return {
+    id: String(e?.id || ""),
+    kind,
+    minute: e?.clock?.displayValue || "",
+    minuteValue: Number(e?.clock?.value || 0),
+    period: e?.period?.number ?? null,
+    teamId,
+    teamSide: teamId === String(homeId) ? "home" : "away",
+    text: e?.text || "",
+    shortText: e?.shortText || e?.type?.text || "",
+    participants: (e?.participants || []).map((p) => p?.athlete?.displayName).filter(Boolean),
+    scoringPlay: !!e?.scoringPlay,
+    penalty: t.includes("penalty"),
+    ownGoal: /own goal/i.test(text),
+    coords: e?.fieldPositionX !== null && e?.fieldPositionX !== undefined && !Number.isNaN(Number(e.fieldPositionX))
+      ? { x: Number(e.fieldPositionX), y: Number(e.fieldPositionY ?? 50) }
+      : null,
+  };
+}
+function normPlayer(p, starter) {
+  const a = p?.athlete || {};
+  return {
+    id: String(a.id || ""),
+    name: a.displayName || a.fullName || `${a.firstName || ""} ${a.lastName || ""}`.trim() || "Unknown",
+    shortName: a.shortName || a.displayName || "",
+    jersey: p?.jersey ?? "",
+    position: p?.position?.name || "",
+    posAbbr: p?.position?.abbreviation || "",
+    formationPlace: Number(p?.formationPlace || 0),
+    starter,
+    subbedIn: !!p?.subbedIn,
+    subbedOut: !!p?.subbedOut,
+    replacedName: p?.subbedInFor?.athlete?.displayName || "",
+  };
+}
+function normSideLineup(rosterEntry) {
+  const players = (rosterEntry?.roster || []).map((p) => normPlayer(p, !!p?.starter));
+  return {
+    formation: rosterEntry?.formation || "",
+    starters: players.filter((p) => p.starter),
+    bench: players.filter((p) => !p.starter),
+  };
+}
+function normH2HGame(ev) {
+  const comps = ev?.competitors || [];
+  const home = comps.find((c) => c.homeAway === "home") || comps[0];
+  const away = comps.find((c) => c.homeAway === "away") || comps[1];
+  if (!home?.team || !away?.team) return null;
+  return {
+    id: String(ev.id || ""),
+    dateISO: ev.date || "",
+    statusDetail: ev.statusType?.shortDetail || ev.statusType?.detail || "",
+    home: { id: String(home.team.id || ""), name: home.team.displayName || "", shortName: home.team.shortDisplayName || home.team.abbreviation || "", score: home.score ?? "", winner: !!home.winner },
+    away: { id: String(away.team.id || ""), name: away.team.displayName || "", shortName: away.team.shortDisplayName || away.team.abbreviation || "", score: away.score ?? "", winner: !!away.winner },
+  };
+}
+/**
+ * GET /summary?event={id} via the shared 5-min sessionStorage cache.
+ * Every field is optional in ESPN's payload (upcoming games omit rosters,
+ * boxscore stats and keyEvents) — normalized output uses nulls/empties and
+ * the view renders clean "Not available yet" states. Never mock data.
+ */
+export async function getMatchSummary(leagueSlug, eventId, opts = {}) {
+  const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/summary?event=${eventId}`;
+  const json = await fetchJson(url, opts);
+  const comp = json?.header?.competitions?.[0] || {};
+  const competitors = comp.competitors || [];
+  const homeComp = competitors.find((c) => c.homeAway === "home") || competitors[0];
+  const awayComp = competitors.find((c) => c.homeAway === "away") || competitors[1];
+  const home = normTeam(homeComp);
+  const away = normTeam(awayComp);
+  const st = comp.status?.type || {};
+  const status = st.completed || st.state === "post" ? "finished" : st.state === "in" ? "live" : "upcoming";
+  const league = leagueBySlug(leagueSlug);
+
+  const boxTeams = json?.boxscore?.teams || [];
+  const homeStatsEntry = boxTeams.find((t) => String(t.team?.id) === String(home.id)) || boxTeams[0];
+  const awayStatsEntry = boxTeams.find((t) => String(t.team?.id) === String(away.id)) || boxTeams[1];
+
+  const rosterByTeam = (teamId) => (json?.rosters || []).find((r) => String(r.team?.id) === String(teamId));
+  const homeLineup = normSideLineup(rosterByTeam(home.id));
+  const awayLineup = normSideLineup(rosterByTeam(away.id));
+
+  const events = (json?.keyEvents || [])
+    .map((e) => classifySummaryEvent(e, home.id))
+    .filter(Boolean)
+    .sort((a, b) => a.minuteValue - b.minuteValue);
+
+  const officialsRaw = comp.officials || json?.gameInfo?.officials || [];
+  const officials = (Array.isArray(officialsRaw) ? officialsRaw : []).map((o) =>
+    typeof o === "string" ? o : (o?.displayName || o?.name || o?.athlete?.displayName || "")
+  ).filter(Boolean);
+
+  const h2hSeries = (json?.seasonseries || []).find((s) => s?.type === "head-to-head") || (json?.seasonseries || [])[0] || null;
+  const h2hGames = h2hSeries?.events?.length
+    ? h2hSeries.events.map(normH2HGame).filter(Boolean).sort((a, b) => new Date(b.dateISO) - new Date(a.dateISO))
+    : (Array.isArray(json?.headToHeadGames) ? json.headToHeadGames.map(normH2HGame).filter(Boolean) : []);
+  const h2h = h2hGames.length ? { summary: h2hSeries?.summary || "", seriesScore: h2hSeries?.seriesScore || "", games: h2hGames } : null;
+
+  const form = (json?.lastFiveGames || []).map((g) => ({
+    teamId: String(g.team?.id || ""),
+    teamName: g.team?.displayName || "",
+    results: (g.events || []).slice(0, 5).map((ev) => ({
+      result: ev.gameResult || "",
+      opponent: ev.opponent?.displayName || "",
+      score: ev.score || "",
+      atVs: ev.atVs || "",
+      dateISO: ev.gameDate || "",
+      eventId: String(ev.id || ""),
+    })),
+  })).filter((f) => f.results.length);
+
+  return {
+    leagueSlug,
+    leagueName: league.name,
+    leagueShort: league.short,
+    accent: league.accent,
+    eventId: String(eventId),
+    dateISO: comp.date || "",
+    status,
+    statusDetail: st.shortDetail || st.detail || (status === "live" ? "Live" : status === "finished" ? "FT" : "Scheduled"),
+    displayClock: comp.status?.displayClock || "",
+    home, away,
+    venue: {
+      name: comp.venue?.fullName || json?.gameInfo?.venue?.fullName || "",
+      city: comp.venue?.address?.city || json?.gameInfo?.venue?.address?.city || "",
+      country: comp.venue?.address?.country || json?.gameInfo?.venue?.address?.country || "",
+    },
+    attendance: json?.gameInfo?.attendance ?? null,
+    officials,
+    stats: { home: normStats(homeStatsEntry), away: normStats(awayStatsEntry) },
+    homeLineup, awayLineup,
+    events,
+    h2h,
+    form,
+    shotMapAvailable: comp.shotMapAvailable ?? null,
+  };
 }
 
 // ---------- Loaded-matches registry (powers Ctrl+K search) ----------

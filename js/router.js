@@ -1,5 +1,6 @@
 import { esc } from "./api.js";
 import { mountMatches } from "./views/matches.js";
+import { mountMatchDetail } from "./views/matchDetail.js";
 
 const PLACEHOLDERS = {
   players: { title: "Players Explorer", sprint: "Sprint 2", text: "Browse real rosters by league and club, with search and position filters — landing in the next sprint." },
@@ -43,7 +44,13 @@ export function startRouter(viewRoot) {
     if (route === "matches") {
       cleanup = mountMatches(viewRoot) || null;
     } else if (route === "match") {
-      viewRoot.innerHTML = placeholderHtml("Match Center", "Sprint 2", "Live scoreboard, lineups, events timeline, the 3-mode SVG pitch and head-to-head history are built in Sprint 2.");
+      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
+      const eventId = parts[2] ? decodeURIComponent(parts[2]) : "";
+      if (leagueSlug && eventId) {
+        cleanup = mountMatchDetail(viewRoot, leagueSlug, eventId) || null;
+      } else {
+        viewRoot.innerHTML = placeholderHtml("Match not found", "Match Center", "This match link is incomplete. Head back to the Matches Hub and open a fixture from there.");
+      }
     } else if (route === "player") {
       viewRoot.innerHTML = placeholderHtml("Player Profile", "Sprint 2", "Player bio, pitch position graphic, club rank and the shareable Cyber Card arrive in Sprint 2.");
     } else if (route === "club") {
