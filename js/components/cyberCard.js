@@ -1,8 +1,5 @@
 import { esc, formatDateLabel, localYYYYMMDDOfISO } from "../api.js";
-
-function initialsOf(name) {
-  return String(name || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-}
+import { initPlayerAvatars, playerAvatarHtml } from "./playerAvatar.js";
 function statCell(label, value) {
   return `<div class="text-center px-1"><p class="text-[9px] font-display uppercase tracking-[0.16em] text-slate-400">${esc(label)}</p><p class="font-display font-bold text-white text-sm mt-0.5 leading-tight">${esc(value || "—")}</p></div>`;
 }
@@ -14,6 +11,8 @@ function statCell(label, value) {
  * Returns a close() function. Print uses body.pp-printing-card (see theme.css).
  */
 export function openCyberCard({ player, team, leagueName = "", leagueShort = "", accent = "#00F0FF" } = {}) {
+  // Singleton guard: never stack two collector cards.
+  document.querySelectorAll(".cyber-card-backdrop").forEach((el) => el.remove());
   const backdrop = document.createElement("div");
   backdrop.className = "cyber-card-backdrop fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto";
   backdrop.setAttribute("role", "dialog");
@@ -30,9 +29,9 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
           <span class="text-[10px] font-display font-bold px-2 py-0.5 rounded-full border" style="color:${esc(accent)};border-color:${esc(accent)}66">${esc(leagueShort || leagueName)}</span>
         </div>
         <div class="relative flex flex-col items-center text-center mt-5">
-          ${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-24 h-24 object-contain" onerror="this.remove()">` : `<span class="w-24 h-24 grid place-items-center font-display font-bold text-3xl text-slate-400">${esc(team?.abbr || initialsOf(team?.name || "?"))}</span>`}
+          ${playerAvatarHtml(player, { sizeClass: "w-28 h-28", textClass: "text-3xl", style: `border:2px solid ${accent};box-shadow:0 0 26px ${accent}44`, teamName: team?.name || "" })}
           <h3 class="font-display font-bold text-white text-2xl leading-tight mt-3 px-2">${esc(player?.name || "Unknown Player")}</h3>
-          <p class="text-sm text-slate-400 mt-1">${esc(team?.name || "")}${leagueName ? ` · ${esc(leagueName)}` : ""}</p>
+          <p class="text-sm text-slate-400 mt-1 flex items-center justify-center gap-1.5">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-6 h-6 object-contain" onerror="this.remove()">` : ""}<span>${esc(team?.name || "")}${leagueName ? ` · ${esc(leagueName)}` : ""}</span></p>
           <div class="flex items-center gap-2 mt-3">
             <span class="font-display font-bold text-[#04121A] bg-[#00F0FF] rounded-lg px-2.5 py-1 text-sm">#${esc(player?.jersey !== "" && player?.jersey != null ? player.jersey : "—")}</span>
             <span class="font-display font-bold text-white border border-white/25 rounded-lg px-2.5 py-1 text-sm">${esc(player?.position || player?.posAbbr || "—")}</span>
@@ -59,12 +58,18 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
       </div>
     </div>`;
   document.body.appendChild(backdrop);
+  initPlayerAvatars(backdrop, { immediate: true });
 
   function onAfterPrint() { document.body.classList.remove("pp-printing-card"); }
   window.addEventListener("afterprint", onAfterPrint);
+  // The modal lives on <body> (outside the routed view) — close it on navigation
+  // so it can never leak/dupe across routes.
+  const onRoute = () => close();
+  window.addEventListener("pp:route-changed", onRoute);
 
   function close() {
     window.removeEventListener("afterprint", onAfterPrint);
+    window.removeEventListener("pp:route-changed", onRoute);
     document.removeEventListener("keydown", onKey, true);
     document.body.classList.remove("pp-printing-card");
     backdrop.remove();

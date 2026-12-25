@@ -313,6 +313,21 @@ export async function getStandings(leagueSlug, season = null, bypassCacheOrOpts 
   };
 }
 
+/**
+ * ESPN soccer headshot URL for an athlete (raw roster/summary athlete or a
+ * normalized player). Prefers an explicit headshot field; otherwise builds
+ * the CDN URL from the athlete id. Many players (especially youth/reserve)
+ * have no CDN photo — callers must layer this over an initials fallback and
+ * remove the <img> on error.
+ */
+export function getPlayerHeadshotUrl(athlete) {
+  const hs = athlete?.headshot;
+  if (typeof hs === "string" && hs) return hs;
+  if (hs?.href) return hs.href;
+  if (athlete?.id) return `https://a.espncdn.com/i/headshots/soccer/players/full/${athlete.id}.png`;
+  return "";
+}
+
 /** Rich roster for Club Hub: team, coach (when published), full squad. */
 export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) {
   const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/roster`;
@@ -341,6 +356,7 @@ export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) 
       dob: a?.dateOfBirth || "",
       nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
       flag: a?.flag?.href || "",
+      headshot: getPlayerHeadshotUrl(a),
       stats,
       leagueSlug,
       teamId: String(teamId),

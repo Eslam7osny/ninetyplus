@@ -4,6 +4,7 @@ import {
 } from "../api.js";
 import { getFavoriteClub, setFavoriteClub } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
+import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 
 const GROUPS = [
   { key: 0, label: "Goalkeepers", short: "GK" },
@@ -81,7 +82,7 @@ export function mountClub(root, leagueSlug, teamId) {
       const list = players.filter((p) => groupOf(p) === g.key);
       if (!list.length) return "";
       const rows = list.map((p) => `<li class="flex items-center gap-3 py-2 border-b border-white/[0.05] last:border-b-0">
-        <span class="w-8 h-8 shrink-0 grid place-items-center rounded-full bg-white/[0.06] font-display text-[11px] font-bold text-[#00F0FF]">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : (p.posAbbr || "–"))}</span>
+        ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: teamIdentity().name || "" })}
         ${p.flag ? `<img src="${esc(p.flag)}" alt="${esc(p.nationality || "")}" title="${esc(p.nationality || "")}" class="w-5 h-5 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="text-sm text-white font-medium hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>
         <span class="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-slate-500">
@@ -154,6 +155,7 @@ export function mountClub(root, leagueSlug, teamId) {
       return;
     }
     root.innerHTML = `<div class="space-y-3.5">${headerHtml()}${tabsHtml()}${activeTab === "roster" ? rosterHtml() : fixturesHtml()}</div>`;
+    initPlayerAvatars(root);
     if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
   }
 

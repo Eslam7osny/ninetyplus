@@ -3,12 +3,11 @@ import {
 } from "../api.js";
 import { getFavoriteClub, getPlayersSelection, setPlayersSelection } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
+import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 
 const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
 const POS_KEY = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
 const GROUP_COLORS = ["#00F0FF", "#38BDF8", "#8B5CF6", "#EC4899"];
-const initialsOf = (name) => String(name || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-
 export function mountPlayersExplorer(root) {
   const saved = getPlayersSelection();
   let leagueSlug = TOP5_LEAGUES.some((l) => l.slug === saved?.leagueSlug) ? saved.leagueSlug : "eng.1";
@@ -68,7 +67,7 @@ export function mountPlayersExplorer(root) {
       return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#00F0FF]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
         <span class="absolute -right-1 -top-3 font-display font-bold text-6xl text-white/[0.06] select-none pointer-events-none" aria-hidden="true">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : "")}</span>
         <span class="relative flex items-start gap-3">
-          <span class="w-12 h-12 shrink-0 grid place-items-center rounded-full font-display font-bold text-base text-[#04121A]" style="background:linear-gradient(135deg,${color},#0E1320 160%);color:#E6EAF2;border:1px solid ${color}">${esc(initialsOf(p.name))}</span>
+          ${playerAvatarHtml(p, { sizeClass: "w-12 h-12", textClass: "text-base", style: `border:1px solid ${color}`, teamName: team?.name || "" })}
           <span class="min-w-0">
             <span class="block font-display font-bold text-white leading-tight truncate group-hover:text-[#00F0FF] transition">${esc(p.name)}</span>
             <span class="flex items-center gap-1.5 mt-1.5 flex-wrap">
@@ -97,6 +96,7 @@ export function mountPlayersExplorer(root) {
     if (!mounted) return;
     const grid = root.querySelector("#pp-players-grid");
     if (grid) grid.innerHTML = gridHtml();
+    initPlayerAvatars(grid);
     if (keepFocus) {
       const input = root.querySelector("#pp-players-search");
       if (input && search) { input.value = search; }

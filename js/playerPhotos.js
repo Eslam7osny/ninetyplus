@@ -1,0 +1,184 @@
+// Player photo resolver: localStorage cache (30d positive / 7d negative),
+// in-flight dedupe, concurrency-limited fallback queue (max 4).
+// Order: cache -> ESPN CDN headshot -> TheSportsDB (key 123; the old "3" key
+// is permanently disabled per TheSportsDB) -> Wikipedia REST summary -> none.
+const CACHE_KEY = "pp_player_photos_v1";
+const URL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const NONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 4500;
+const MAX_CONCURRENT = 4;
+
+let cache = null; // { [key]: { v: string|null, ts: number } }
+function loadCache() {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    cache = raw ? JSON.parse(raw) : {};
+    if (!cache || typeof cache !== "object") cache = {};
+  } catch { cache = {}; }
+  return cache;
+}
+function saveCache() {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Quota: prune expired, then oldest half, and retry once.
+    try {
+      const now = Date.now();
+      for (const [k, e] of Object.entries(cache)) {
+        if (!e || now - e.ts > (e.v ? URL_TTL_MS : NONE_TTL_MS)) delete cache[k];
+      }
+      localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      try {
+        const keys = Object.keys(cache).sort((a, b) => (cache[a]?.ts || 0) - (cache[b]?.ts || 0));
+        keys.slice(0, Math.ceil(keys.length / 2)).forEach((k) => delete cache[k]);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+      } catch { /* storage unavailable */ }
+    }
+  }
+}
+const normName = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+export function photoCacheKey(player) {
+  return player?.id ? `id:${player.id}` : `name:${normName(player?.name || "")}`;
+}
+/** Synchronous cache peek: {state:'hit',url} | {state:'none'} | {state:'miss'} */
+export function getCachedPhotoSync(player) {
+  const entry = loadCache()[photoCacheKey(player)];
+  if (!entry || typeof entry.ts !== "number") return { state: "miss" };
+  const ttl = entry.v ? URL_TTL_MS : NONE_TTL_MS;
+  if (Date.now() - entry.ts > ttl) return { state: "miss" };
+  return entry.v ? { state: "hit", url: entry.v } : { state: "none" };
+}
+function cacheSet(key, url) {
+  loadCache()[key] = { v: url || null, ts: Date.now() };
+  saveCache();
+}
+
+// --- concurrency-limited queue for fallback network fetches ---
+let activeFetches = 0;
+const jobQueue = [];
+function pumpQueue() {
+  while (activeFetches < MAX_CONCURRENT && jobQueue.length) {
+    const job = jobQueue.shift();
+    activeFetches += 1;
+    job.fn().then(job.resolve, job.reject).finally(() => {
+      activeFetches -= 1;
+      pumpQueue();
+    });
+  }
+}
+function runLimited(fn) {
+  return new Promise((resolve, reject) => {
+    jobQueue.push({ fn, resolve, reject });
+    pumpQueue();
+  });
+}
+
+async function fetchJsonTimeout(url, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers, signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function imageLoads(url) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(false);
+    const img = new Image();
+    const timer = setTimeout(() => { img.onload = img.onerror = null; img.src = ""; resolve(false); }, FETCH_TIMEOUT_MS);
+    img.onload = () => { clearTimeout(timer); resolve(img.naturalWidth > 0); };
+    img.onerror = () => { clearTimeout(timer); resolve(false); };
+    img.referrerPolicy = "no-referrer";
+    img.src = url;
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Returns {url, definitive}: definitive=false means the fetch itself failed
+// (network/CORS/429/timeout) — callers must NOT negative-cache that.
+async function fromTheSportsDB(fullName, teamName) {
+  const url = `https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(fullName)}`;
+  let json = await fetchJsonTimeout(url);
+  if (!json) { await sleep(350); json = await fetchJsonTimeout(url); } // transient CORS/429 reads often succeed on retry
+  if (!json) return { url: null, definitive: false };
+  const players = (json?.player || []).filter((p) => p?.strSport === "Soccer");
+  if (!players.length) return { url: null, definitive: true };
+  const wanted = normName(fullName);
+  const teamNorm = normName(teamName || "");
+  const teamHit = teamNorm && players.find((p) => {
+    const t = normName(p.strTeam || "");
+    return t && (t.includes(teamNorm) || teamNorm.includes(t));
+  });
+  const nameHit = players.find((p) => normName(p.strPlayer || "") === wanted);
+  const pick = teamHit || nameHit;
+  if (!pick) return { url: null, definitive: true };
+  const photoUrl = pick.strCutout || pick.strThumb || "";
+  if (!photoUrl) return { url: null, definitive: true };
+  return { url: (await imageLoads(photoUrl)) ? photoUrl : null, definitive: true };
+}
+
+const FOOTBALL_RE = /(football|soccer|goalkeeper|midfielder|forward|defender)/i; // substring: "footballer" must match
+async function fromWikipedia(fullName) {
+  const title = encodeURIComponent(String(fullName || "").trim().replace(/\s+/g, "_"));
+  if (!title) return { url: null, definitive: true };
+  const headers = { "Api-User-Agent": "PitchPulse/1.0 (player photos; contact: dev@example.com)" };
+  let json = await fetchJsonTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, headers);
+  if (!json) { await sleep(350); json = await fetchJsonTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, headers); }
+  if (!json) return { url: null, definitive: false };
+  const hay = `${json.description || ""} ${String(json.extract || "").slice(0, 600)}`;
+  if (!FOOTBALL_RE.test(hay)) return { url: null, definitive: true };
+  const wanted = normName(fullName);
+  const titleNorm = normName(json.title || "");
+  const nameOk = titleNorm === wanted || wanted.split(" ").every((tok) => titleNorm.includes(tok));
+  if (!nameOk) return { url: null, definitive: true };
+  const url = json.thumbnail?.source || json.originalimage?.source || "";
+  if (!url) return { url: null, definitive: true };
+  return { url: (await imageLoads(url)) ? url : null, definitive: true };
+}
+
+const inFlight = new Map();
+/**
+ * Resolve a player photo URL (or null). player: {id, name, headshot?}.
+ * Uses cache -> ESPN CDN -> TheSportsDB -> Wikipedia -> negative cache.
+ */
+export function resolvePlayerPhoto(player, teamName = "", { skipEspn = false } = {}) {
+  if (!player?.id && !player?.name) return Promise.resolve(null);
+  const key = photoCacheKey(player);
+  const cached = getCachedPhotoSync(player);
+  if (cached.state === "hit") return Promise.resolve(cached.url);
+  if (cached.state === "none") return Promise.resolve(null);
+  const existing = inFlight.get(key);
+  if (existing) return existing;
+  const promise = (async () => {
+    try {
+      if (!skipEspn) {
+        const espnUrl = typeof player.headshot === "string" && player.headshot
+          ? player.headshot
+          : player.id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${player.id}.png` : "";
+        if (espnUrl && (await imageLoads(espnUrl))) {
+          cacheSet(key, espnUrl);
+          return espnUrl;
+        }
+      }
+      const tsdbRes = await runLimited(() => fromTheSportsDB(player.name, teamName));
+      if (tsdbRes?.url) { cacheSet(key, tsdbRes.url); return tsdbRes.url; }
+      const wikiRes = await runLimited(() => fromWikipedia(player.name));
+      if (wikiRes?.url) { cacheSet(key, wikiRes.url); return wikiRes.url; }
+      // Negative-cache ONLY on definitive answers from both sources — a
+      // transient CORS/429 failure must not poison this player for 7 days.
+      if (tsdbRes?.definitive && wikiRes?.definitive) cacheSet(key, null);
+      return null;
+    } finally {
+      inFlight.delete(key);
+    }
+  })();
+  inFlight.set(key, promise);
+  return promise;
+}

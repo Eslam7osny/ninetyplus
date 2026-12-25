@@ -3,6 +3,7 @@ import {
 } from "../api.js";
 import { openCyberCard } from "../components/cyberCard.js";
 import { posGroup, zonePitchSvg } from "../components/svgPitch.js";
+import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 
 const RADAR_DEFS = [
   { key: "appearances", label: "Appearances" },
@@ -13,7 +14,6 @@ const RADAR_DEFS = [
   { key: "saves", label: "Saves" },
   { key: "foulsSuffered", label: "Fouls Won" },
 ];
-const initialsOf = (name) => String(name || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 const fmtVal = (v) => (v === null || v === undefined ? "—" : String(v));
 
 export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
@@ -53,7 +53,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     ).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" aria-label="Player identity">
       <div class="flex items-start gap-4">
-        <span class="w-16 h-16 shrink-0 grid place-items-center rounded-full font-display font-bold text-xl text-[#E6EAF2] border border-[#00F0FF]/50 bg-gradient-to-br from-[#00F0FF]/25 to-[#8B5CF6]/20">${esc(initialsOf(p.name))}</span>
+        ${playerAvatarHtml(p, { sizeClass: "w-16 h-16 sm:w-20 sm:h-20", textClass: "text-xl", style: "border:1px solid rgba(0,240,255,0.5)", teamName: team?.name || "" })}
         <div class="min-w-0 flex-1">
           <h2 class="font-display font-bold text-white text-2xl leading-tight">${esc(p.name)}</h2>
           <p class="text-sm text-slate-400 mt-1 flex flex-wrap items-center gap-1.5">
@@ -203,6 +203,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       </div>
     </div>`;
     buildChart();
+    initPlayerAvatars(root, { immediate: true });
     if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
   }
 
@@ -242,7 +243,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     render();
   }
 
-  root.addEventListener("click", (e) => {
+  function onRootClick(e) {
     if (e.target.closest("[data-open-cyber-card]") && player) {
       openCyberCard({
         player,
@@ -252,8 +253,8 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         accent: league.accent,
       });
     }
-  });
-  root.addEventListener("change", (e) => {
+  }
+  function onRootChange(e) {
     if (e.target.id === "pp-radar-select") {
       compareId = e.target.value;
       const wrap = root.querySelector("#pp-radar-wrap");
@@ -261,7 +262,9 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       if (wrap) wrap.innerHTML = radarHtml();
       buildChart();
     }
-  });
+  }
+  root.addEventListener("click", onRootClick);
+  root.addEventListener("change", onRootChange);
 
   render();
   load(false);
@@ -270,5 +273,8 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     mounted = false;
     seq += 1;
     destroyChart();
+    // Root element is reused across routes — always detach view listeners.
+    root.removeEventListener("click", onRootClick);
+    root.removeEventListener("change", onRootChange);
   };
 }
