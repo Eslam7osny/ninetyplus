@@ -40,6 +40,10 @@ export function getActiveFilter() { return read(FILTER_KEY, "All"); }
 export function setActiveFilter(v) { write(FILTER_KEY, v); }
 export function getSelectedDate() { return read(DATE_KEY, null); }
 export function setSelectedDate(v) { write(DATE_KEY, v); }
+const PLAYERS_KEY = "pitchpulse:playersSelection";
+export function getPlayersSelection() { return read(PLAYERS_KEY, null); }
+export function setPlayersSelection(leagueSlug, teamId) { write(PLAYERS_KEY, { leagueSlug, teamId }); }
+
 export function getSelectedLeague() { return read(LEAGUE_KEY, null); }
 export function setSelectedLeague(slug) {
   if (slug) write(LEAGUE_KEY, slug);

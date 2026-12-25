@@ -3,11 +3,11 @@ import { mountMatches } from "./views/matches.js";
 import { mountMatchDetail } from "./views/matchDetail.js";
 import { mountStandings } from "./views/standings.js";
 import { mountClub } from "./views/club.js";
+import { mountPlayersExplorer } from "./views/players.js";
+import { mountPlayerProfile } from "./views/playerProfile.js";
+import { mountNews } from "./views/news.js";
 
-const PLACEHOLDERS = {
-  players: { title: "Players Explorer", sprint: "Next sprint", text: "Browse real rosters by league and club, with search and position filters — landing in the next sprint." },
-  news: { title: "News & Transfers", sprint: "Sprint 4", text: "Daily ESPN headlines across the top leagues with transfer and injury filters — landing in Sprint 4." },
-};
+const PLACEHOLDERS = {};
 
 function parseRoute() {
   const raw = (location.hash || "#matches").replace(/^#\/?/, "");
@@ -18,6 +18,8 @@ function parseRoute() {
   if (head === "player") return { route: "player", parts };
   if (head === "club") return { route: "club", parts };
   if (head === "standings") return { route: "standings", parts };
+  if (head === "players") return { route: "players", parts };
+  if (head === "news") return { route: "news", parts };
   if (PLACEHOLDERS[head]) return { route: head, parts };
   return { route: "matches", parts };
 }
@@ -41,7 +43,7 @@ export function startRouter(viewRoot) {
     const { route, parts } = parseRoute();
     const stamp = route + ":" + parts.join("/");
     current = stamp;
-    window.dispatchEvent(new CustomEvent("pp:route-changed", { detail: { route: route === "match" || route === "player" || route === "club" ? "matches" : route } }));
+    window.dispatchEvent(new CustomEvent("pp:route-changed", { detail: { route: route === "match" || route === "club" ? "matches" : route === "player" ? "players" : route } }));
     document.body.classList.remove("pp-drawer-open");
     if (route === "matches") {
       cleanup = mountMatches(viewRoot) || null;
@@ -53,8 +55,19 @@ export function startRouter(viewRoot) {
       } else {
         viewRoot.innerHTML = placeholderHtml("Match not found", "Match Center", "This match link is incomplete. Head back to the Matches Hub and open a fixture from there.");
       }
+    } else if (route === "players") {
+      cleanup = mountPlayersExplorer(viewRoot) || null;
+    } else if (route === "news") {
+      cleanup = mountNews(viewRoot) || null;
     } else if (route === "player") {
-      viewRoot.innerHTML = placeholderHtml("Player Profile", "Next sprint", "Player bio, pitch position graphic, club rank and the shareable Cyber Card arrive in a later sprint.");
+      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
+      const clubTeamId = parts[2] ? decodeURIComponent(parts[2]) : "";
+      const playerId = parts[3] ? decodeURIComponent(parts[3]) : "";
+      if (leagueSlug && clubTeamId && playerId) {
+        cleanup = mountPlayerProfile(viewRoot, leagueSlug, clubTeamId, playerId) || null;
+      } else {
+        viewRoot.innerHTML = placeholderHtml("Player not found", "Player Profile", "This player link is incomplete. Head back to the Players Explorer and open a player from there.");
+      }
     } else if (route === "standings") {
       cleanup = mountStandings(viewRoot) || null;
     } else if (route === "club") {

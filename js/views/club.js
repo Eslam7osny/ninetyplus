@@ -1,6 +1,6 @@
 import {
-  addDays, esc, formatDateLabel, formatLocalTime, getExactScoreboard, getStandings, getTeamRoster, getTeamSchedule,
-  leagueBySlug, localYYYYMMDDOfISO, toYYYYMMDD,
+  esc, formatDateLabel, formatLocalTime, getNextTeamMatches, getStandings, getTeamRoster, getTeamSchedule,
+  leagueBySlug, localYYYYMMDDOfISO,
 } from "../api.js";
 import { getFavoriteClub, setFavoriteClub } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
@@ -58,7 +58,7 @@ export function mountClub(root, leagueSlug, teamId) {
         </button>
       </div>
       <div class="flex flex-wrap items-center gap-4 sm:gap-5 mt-5">
-        ${team.logo ? `<img src="${esc(team.logo)}" alt="" class="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0" onerror="this.remove()">` : `<span class="w-20 h-20 sm:w-24 sm:h-24 grid place-items-center font-display font-bold text-3xl text-slate-500 shrink-0">${esc(team.abbr || "?")}</span>`}
+        ${team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0" onerror="this.remove()">` : `<span class="w-20 h-20 sm:w-24 sm:h-24 grid place-items-center font-display font-bold text-3xl text-slate-500 shrink-0">${esc(team.abbr || "?")}</span>`}
         <div class="min-w-0">
           <h2 class="font-display font-bold text-white text-2xl sm:text-3xl leading-tight">${esc(team.name)}</h2>
           <p class="text-sm text-slate-400 mt-1.5">${rankLine}</p>
@@ -82,7 +82,7 @@ export function mountClub(root, leagueSlug, teamId) {
       if (!list.length) return "";
       const rows = list.map((p) => `<li class="flex items-center gap-3 py-2 border-b border-white/[0.05] last:border-b-0">
         <span class="w-8 h-8 shrink-0 grid place-items-center rounded-full bg-white/[0.06] font-display text-[11px] font-bold text-[#00F0FF]">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : (p.posAbbr || "–"))}</span>
-        ${p.flag ? `<img src="${esc(p.flag)}" alt="${esc(p.nationality || "")}" title="${esc(p.nationality || "")}" class="w-5 h-5 object-contain shrink-0" loading="lazy" onerror="this.remove()">` : ""}
+        ${p.flag ? `<img src="${esc(p.flag)}" alt="${esc(p.nationality || "")}" title="${esc(p.nationality || "")}" class="w-5 h-5 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="text-sm text-white font-medium hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>
         <span class="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-slate-500">
           ${p.height ? `<span class="hidden sm:inline">${esc(p.height)}</span>` : ""}
@@ -107,7 +107,7 @@ export function mountClub(root, leagueSlug, teamId) {
     return `<li><a href="#match/${esc(leagueSlug)}/${esc(m.id)}" class="pp-match-row flex items-center gap-3 px-3 py-3 rounded-xl border border-white/[0.06] hover:border-[#00F0FF]/35">
       ${badge || ""}
       <span class="min-w-0 flex items-center gap-2.5">
-        ${oppSide.logo ? `<img src="${esc(oppSide.logo)}" alt="" class="w-8 h-8 object-contain shrink-0" loading="lazy" onerror="this.remove()">` : ""}
+        ${oppSide.logo ? `<img src="${esc(oppSide.logo)}" alt="" class="w-8 h-8 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <span class="min-w-0"><span class="block text-sm font-medium text-white truncate">${esc(isHome ? "vs" : "at")} ${esc(oppSide.name)}</span><span class="block text-[11px] text-slate-500 truncate">${esc(when)}${m.venue ? ` · ${esc(m.venue)}` : ""}</span></span>
       </span>
       <span class="ml-auto font-display font-bold ${m.status === "live" ? "text-[#FF2E63]" : "text-white"} shrink-0">${esc(score)}</span>
@@ -177,24 +177,13 @@ export function mountClub(root, leagueSlug, teamId) {
       }
     }
     // The schedule feed may contain only played matches; top up upcoming
-    // fixtures from real exact-date scoreboards over the next 21 days (cached).
+    // fixtures from real exact-date scoreboards (shared helper, cached).
     upcomingExtra = [];
     if (schedule && schedule.filter((m) => m.status === "upcoming").length < 5) {
-      const seen = new Set(schedule.map((m) => m.key));
-      const days = Array.from({ length: 21 }, (_, i) => toYYYYMMDD(addDays(new Date(), i)));
-      const scanned = await Promise.allSettled(days.map((d) => getExactScoreboard(leagueSlug, d, { bypassCache: bypass })));
+      const upcoming = await getNextTeamMatches(leagueSlug, teamId, { days: 21, limit: 5, bypassCache: bypass }).catch(() => []);
       if (!mounted || mySeq !== seq) return;
-      const found = [];
-      for (const r of scanned) {
-        if (r.status !== "fulfilled") continue;
-        for (const m of r.value.matches) {
-          if (m.status !== "upcoming" || seen.has(m.key)) continue;
-          if (String(m.home.id) !== String(teamId) && String(m.away.id) !== String(teamId)) continue;
-          seen.add(m.key);
-          found.push(m);
-        }
-      }
-      upcomingExtra = found.sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO)).slice(0, 5);
+      const seen = new Set(schedule.map((m) => m.key));
+      upcomingExtra = upcoming.filter((m) => !seen.has(m.key));
     }
     loading = false;
     render();

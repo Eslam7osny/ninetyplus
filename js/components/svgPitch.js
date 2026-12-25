@@ -169,6 +169,24 @@ function noticeFor(data, mode) {
     : "Shot coordinates aren't available in this ESPN summary yet — no scoring events with pitch positions have been recorded.";
 }
 
+/** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */
+export function zonePitchSvg(groupKey) {
+  const zones = {
+    0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(0,240,255,0.28)", stroke: "#00F0FF", dx: PX + 52, dy: CY, label: "GOALKEEPER" },
+    1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(0,240,255,0.13)", stroke: "#00F0FF", dx: PX + 105, dy: CY, label: "DEFENCE" },
+    2: { x: CX - 118, y: PY, w: 236, h: PHEI, fill: "rgba(139,92,246,0.16)", stroke: "#8B5CF6", dx: CX, dy: CY, label: "MIDFIELD" },
+    3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(236,72,153,0.15)", stroke: "#EC4899", dx: PX + PWID - 105, dy: CY, label: "FORWARD" },
+  };
+  const z = zones[groupKey] || zones[2];
+  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(z.label)} zone">
+    ${pitchLines()}
+    <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="${z.fill}" stroke="${z.stroke}" stroke-width="2" stroke-dasharray="7 5"/>
+    <circle cx="${z.dx}" cy="${z.dy}" r="17" fill="${z.stroke}" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
+    <circle cx="${z.dx}" cy="${z.dy}" r="42" fill="none" stroke="${z.stroke}" stroke-width="1.4" opacity="0.65"/>
+    <text x="${z.dx}" y="${z.dy + 62}" text-anchor="middle" font-size="13" font-weight="700" fill="${z.stroke}" style="font-family:'Chakra Petch',sans-serif">${esc(z.label)}</text>
+  </svg>`;
+}
+
 export function createPitch(container, data) {
   let mode = "tactical";
   function render() {

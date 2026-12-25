@@ -60,7 +60,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
 
   function teamLinkHtml(team, side) {
     const inner = `
-      ${team.logo ? `<img src="${esc(team.logo)}" alt="" class="w-16 h-16 sm:w-20 sm:h-20 object-contain mx-auto" loading="lazy" onerror="this.remove()">` : `<span class="w-16 h-16 sm:w-20 sm:h-20 mx-auto grid place-items-center font-display font-bold text-2xl text-slate-500">${esc(team.abbr || "?")}</span>`}
+      ${team.logo ? `<img src="${esc(team.logo)}" alt="" class="w-16 h-16 sm:w-20 sm:h-20 object-contain mx-auto" loading="lazy" decoding="async" onerror="this.remove()">` : `<span class="w-16 h-16 sm:w-20 sm:h-20 mx-auto grid place-items-center font-display font-bold text-2xl text-slate-500">${esc(team.abbr || "?")}</span>`}
       <span class="block mt-2 font-display font-bold text-base sm:text-xl ${team.id ? "text-white" : "text-slate-200"} leading-tight">${esc(team.name)}</span>
       ${team.record ? `<span class="block text-[11px] text-slate-500 mt-0.5">${esc(team.record)}</span>` : ""}`;
     return team.id
@@ -146,7 +146,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
     const bench = lineup?.bench || [];
     return `<div class="min-w-0">
       <div class="flex items-center gap-2.5 pb-2 border-b border-white/[0.08]">
-        ${team.logo ? `<img src="${esc(team.logo)}" alt="" class="w-8 h-8 object-contain" loading="lazy" onerror="this.remove()">` : ""}
+        ${team.logo ? `<img src="${esc(team.logo)}" alt="" class="w-8 h-8 object-contain" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <h3 class="font-display font-bold text-white truncate">${esc(team.name)}</h3>
         ${lineup?.formation ? `<span class="ml-auto text-[11px] font-display font-bold rounded px-1.5 py-0.5 shrink-0" style="color:${accent};border:1px solid ${accent}55">${esc(lineup.formation)}</span>` : ""}
       </div>
@@ -225,7 +225,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         </li>`).join("");
       return `<div>
         <div class="flex items-center gap-2 pb-2 border-b border-white/[0.08]">
-          ${team?.logo ? `<img src="${esc(team.logo)}" alt="" class="w-7 h-7 object-contain" loading="lazy" onerror="this.remove()">` : ""}
+          ${team?.logo ? `<img src="${esc(team.logo)}" alt="" class="w-7 h-7 object-contain" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
           <h3 class="font-display font-bold text-white truncate">${esc(f.teamName)}</h3>
           <span class="ml-auto flex gap-1 shrink-0">${f.results.map((r) => chip(r.result)).join("")}</span>
         </div>

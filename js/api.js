@@ -29,51 +29,74 @@ function setApiStatus(state) {
 // dates can never collide. Prefix versioned (v2): shipping this fix orphans
 // every stale v1 entry, which is how stale caches are cleared on fix.
 const CACHE_PREFIX = "pp_cache_v2:";
-const memoryCache = new Map();
+const memoryCache = new Map(); // fast path: 0ms reads, no repeated JSON.parse
+const inFlight = new Map(); // URL -> pending Promise (dedupes concurrent identical requests)
+const FETCH_TIMEOUT_MS = 10000;
+const MEMORY_CACHE_MAX = 500;
 // Purge pre-fix (v1) entries once — they were keyed without the date in some paths.
 try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
 function cacheGet(url) {
+  const mem = memoryCache.get(url);
+  if (mem) {
+    if (Date.now() - mem.ts > CACHE_TTL_MS) memoryCache.delete(url);
+    else return mem.data;
+  }
   try {
     const raw = sessionStorage.getItem(CACHE_PREFIX + url);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Date.now() - parsed.ts > CACHE_TTL_MS) return null;
+      memoryCache.set(url, parsed); // warm the fast path for next reads
       return parsed.data;
     }
-  } catch { /* fall through to memory cache */ }
-  const mem = memoryCache.get(url);
-  if (!mem) return null;
-  if (Date.now() - mem.ts > CACHE_TTL_MS) { memoryCache.delete(url); return null; }
-  return mem.data;
+  } catch { /* storage unavailable */ }
+  return null;
 }
 function cacheSet(url, data) {
+  if (memoryCache.size >= MEMORY_CACHE_MAX) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest !== undefined) memoryCache.delete(oldest);
+  }
   memoryCache.set(url, { ts: Date.now(), data });
   try { sessionStorage.setItem(CACHE_PREFIX + url, JSON.stringify({ ts: Date.now(), data })); } catch { /* quota / private mode */ }
 }
 export function clearApiCache() {
   memoryCache.clear();
+  inFlight.clear();
   try {
     Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache")).forEach((k) => sessionStorage.removeItem(k));
   } catch { /* noop */ }
 }
 
-export async function fetchJson(url, { bypassCache = false } = {}) {
+export async function fetchJson(url, { bypassCache = false, signal } = {}) {
   if (!bypassCache) {
     const hit = cacheGet(url);
     if (hit) return hit;
+    const pending = inFlight.get(url);
+    if (pending) return pending; // join the identical in-flight request
   }
   setApiStatus("loading");
-  try {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(`ESPN ${res.status} for ${url}`);
-    const data = await res.json();
-    cacheSet(url, data);
-    setApiStatus("ok");
-    return data;
-  } catch (err) {
-    setApiStatus("error");
-    throw err;
-  }
+  const controller = signal ? null : new AbortController();
+  const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null;
+  const promise = (async () => {
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/json" }, signal: signal || controller.signal });
+      if (!res.ok) throw new Error(`ESPN ${res.status} for ${url}`);
+      const data = await res.json();
+      cacheSet(url, data);
+      setApiStatus("ok");
+      return data;
+    } catch (err) {
+      setApiStatus("error");
+      if (err?.name === "AbortError") throw new Error(`ESPN timeout after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`);
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (inFlight.get(url) === promise) inFlight.delete(url);
+    }
+  })();
+  if (!bypassCache) inFlight.set(url, promise);
+  return promise;
 }
 
 // ---------- Date / time helpers (local timezone, 12-hour AM/PM) ----------
@@ -295,20 +318,34 @@ export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) 
   const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/roster`;
   const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
   const flat = [];
-  const push = (a) => flat.push({
-    id: String(a?.id || ""),
-    name: a?.displayName || a?.fullName || `${a?.firstName || ""} ${a?.lastName || ""}`.trim(),
-    shortName: a?.shortName || "",
-    jersey: a?.jersey ?? "",
-    position: a?.position?.name || "",
-    posAbbr: a?.position?.abbreviation || "",
-    height: a?.displayHeight || "",
-    age: statNum({ value: a?.age }) ?? null,
-    nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
-    flag: a?.flag?.href || "",
-    leagueSlug,
-    teamId: String(teamId),
-  });
+  const push = (a) => {
+    const stats = {};
+    const splits = a?.statistics?.splits;
+    for (const split of Array.isArray(splits) ? splits : splits ? [splits] : []) {
+      for (const cat of split?.categories || []) {
+        for (const s of cat?.stats || []) {
+          if (s?.name) stats[s.name] = { value: statNum(s), display: s.displayValue ?? "", label: s.displayName || s.name };
+        }
+      }
+    }
+    flat.push({
+      id: String(a?.id || ""),
+      name: a?.displayName || a?.fullName || `${a?.firstName || ""} ${a?.lastName || ""}`.trim(),
+      shortName: a?.shortName || "",
+      jersey: a?.jersey ?? "",
+      position: a?.position?.name || "",
+      posAbbr: a?.position?.abbreviation || "",
+      height: a?.displayHeight || "",
+      weight: a?.displayWeight || "",
+      age: statNum({ value: a?.age }) ?? null,
+      dob: a?.dateOfBirth || "",
+      nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
+      flag: a?.flag?.href || "",
+      stats,
+      leagueSlug,
+      teamId: String(teamId),
+    });
+  };
   for (const item of json?.athletes || []) {
     if (Array.isArray(item?.items)) item.items.forEach(push);
     else push(item);
@@ -587,6 +624,116 @@ export async function getMatchSummary(leagueSlug, eventId, opts = {}) {
     form,
     shotMapAvailable: comp.shotMapAvailable ?? null,
   };
+}
+
+// ---------- League teams & news (Players Explorer / News) ----------
+/**
+ * getLeagueTeams(league, bypassCache?)
+ * ESPN's site /teams endpoint sends NO Access-Control-Allow-Origin header
+ * (verified in-browser), so it cannot be fetched from the browser. The same
+ * live team list is read from ESPN's core teams refs (CORS-open, cached per
+ * URL), with the standings-derived index as fallback. Team shape matches
+ * getLeagueClubIndex: { id, name, shortName, abbr, logo, leagueSlug, leagueName }.
+ */
+export async function getLeagueTeams(leagueSlug, bypassCacheOrOpts = {}) {
+  const opts = toOpts(bypassCacheOrOpts);
+  const league = leagueBySlug(leagueSlug);
+  try {
+    const listUrl = `https://sports.core.api.espn.com/v2/sports/soccer/leagues/${leagueSlug}/teams?limit=40`;
+    const list = await fetchJson(listUrl, opts);
+    const refs = (list?.items || []).map((i) => String(i?.$ref || "").replace(/^http:/, "https:")).filter(Boolean);
+    if (!refs.length) throw new Error("empty teams list");
+    const results = await Promise.allSettled(refs.map((ref) => fetchJson(ref, opts)));
+    const teams = results.filter((r) => r.status === "fulfilled").map((r) => {
+      const t = r.value || {};
+      return {
+        id: String(t.id || ""),
+        name: t.displayName || t.name || t.location || "Unknown",
+        shortName: t.shortDisplayName || t.name || "",
+        abbr: t.abbreviation || "",
+        logo: t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
+        leagueSlug,
+        leagueName: league.name,
+      };
+    }).filter((t) => t.id && t.name !== "Unknown");
+    if (teams.length) return teams;
+    throw new Error("no teams parsed");
+  } catch {
+    return getLeagueClubIndex(leagueSlug, opts);
+  }
+}
+
+/** Daily ESPN news for a league, newest first. */
+export async function getLeagueNews(leagueSlug, bypassCacheOrOpts = {}) {
+  const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/news`;
+  const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
+  const league = leagueBySlug(leagueSlug);
+  return (json?.articles || []).map((a) => ({
+    id: String(a?.id || a?.nowId || ""),
+    headline: a?.headline || "",
+    description: a?.description || "",
+    published: a?.published || a?.lastModified || "",
+    image: a?.images?.[0]?.url || "",
+    link: a?.links?.web?.href || "",
+    leagueSlug,
+    leagueName: league.name,
+    leagueShort: league.short,
+    accent: league.accent,
+  })).filter((a) => a.headline).sort((x, y) => new Date(y.published) - new Date(x.published));
+}
+
+/**
+ * Next upcoming matches for a team: schedule first, topped up by scanning
+ * exact-date scoreboards over the next `days` days (each cached 5-min).
+ */
+export async function getNextTeamMatches(leagueSlug, teamId, { days = 21, limit = 5, bypassCache = false } = {}) {
+  const schedule = await getTeamSchedule(leagueSlug, teamId, { bypassCache }).catch(() => []);
+  const upcoming = schedule.filter((m) => m.status === "upcoming");
+  if (upcoming.length >= limit) return upcoming.slice(0, limit);
+  const seen = new Set(schedule.map((m) => m.key));
+  const found = [...upcoming];
+  const dateList = Array.from({ length: days }, (_, i) => toYYYYMMDD(addDays(new Date(), i)));
+  const scanned = await Promise.allSettled(dateList.map((d) => getExactScoreboard(leagueSlug, d, { bypassCache })));
+  for (const r of scanned) {
+    if (r.status !== "fulfilled") continue;
+    for (const m of r.value.matches) {
+      if (m.status !== "upcoming" || seen.has(m.key)) continue;
+      if (String(m.home.id) !== String(teamId) && String(m.away.id) !== String(teamId)) continue;
+      seen.add(m.key);
+      found.push(m);
+    }
+  }
+  return found.sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO)).slice(0, limit);
+}
+
+/** Rosters already in the session cache — lets Omnibox search visited squads with zero extra network. */
+export function getCachedRosterPlayers() {
+  const out = [];
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(CACHE_PREFIX) || !key.includes("/roster")) continue;
+      const url = key.slice(CACHE_PREFIX.length);
+      const m = url.match(/sports\/soccer\/([^/]+)\/teams\/([^/]+)\/roster/);
+      if (!m) continue;
+      let data = null;
+      try { data = JSON.parse(sessionStorage.getItem(key))?.data; } catch { continue; }
+      const players = [];
+      const push = (a) => {
+        if (a?.id && (a.displayName || a.fullName)) players.push({
+          id: String(a.id),
+          name: a.displayName || a.fullName,
+          position: a.position?.abbreviation || a.position?.name || "",
+          jersey: a.jersey ?? "",
+        });
+      };
+      for (const item of data?.athletes || []) {
+        if (Array.isArray(item?.items)) item.items.forEach(push);
+        else push(item);
+      }
+      if (players.length) out.push({ leagueSlug: m[1], teamId: m[2], teamName: data?.team?.displayName || "", players });
+    }
+  } catch { /* storage unavailable */ }
+  return out;
 }
 
 // ---------- Loaded-matches registry (powers Ctrl+K search) ----------

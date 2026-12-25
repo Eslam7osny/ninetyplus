@@ -1,4 +1,4 @@
-import { TOP5_LEAGUES, esc, formatLocalTime, getLeagueClubIndex, getLoadedMatches, getRoster, localYYYYMMDDOfISO } from "../api.js";
+import { TOP5_LEAGUES, esc, formatLocalTime, getCachedRosterPlayers, getExactScoreboard, getLeagueClubIndex, getLoadedMatches, getRoster, localYYYYMMDDOfISO, registerLoadedMatches, toYYYYMMDD } from "../api.js";
 import { getFavoriteClub, setFavoriteClub, setSelectedDate } from "../store.js";
 
 function hl(text, q) {
@@ -9,7 +9,7 @@ function hl(text, q) {
   return `${safe.slice(0, i)}<mark class="pp-hl">${safe.slice(i, i + q.length)}</mark>${safe.slice(i + q.length)}`;
 }
 
-const TITLES = { matches: "Matches Hub", players: "Players", standings: "Standings", news: "News & Transfers" };
+const TITLES = { matches: "Matches Hub", players: "Players Explorer", player: "Player Profile", standings: "Standings", news: "News & Transfers" };
 
 export function renderHeader(root) {
   if (!root) return;
@@ -156,10 +156,18 @@ export function renderHeader(root) {
       });
       const i = actions.length - 1;
       return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-        ${c.logo ? `<img src="${esc(c.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" onerror="this.remove()">` : ""}
+        ${c.logo ? `<img src="${esc(c.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
         <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(c.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(c.leagueName)} · tap to pin as My Club</span></span>
         <span class="ml-auto text-[10px] font-display text-slate-500 shrink-0">${esc(c.abbr)}</span></button>`;
     });
+    // From any view: if no matches are loaded yet (deep link), preload today's top-5 fixtures (cached).
+    if (!getLoadedMatches().length) {
+      const today = toYYYYMMDD();
+      const pre = await Promise.allSettled(TOP5_LEAGUES.map((l) => getExactScoreboard(l.slug, today)));
+      if (mySeq !== seq) return;
+      const preloaded = pre.flatMap((r) => (r.status === "fulfilled" ? r.value.matches : []));
+      if (preloaded.length) registerLoadedMatches(preloaded);
+    }
     const matchRows = getLoadedMatches()
       .filter((m) => `${m.home.name} ${m.away.name} ${m.leagueName}`.toLowerCase().includes(ql))
       .slice(0, 6).map((m) => {
@@ -168,36 +176,48 @@ export function renderHeader(root) {
         const score = m.status === "upcoming" ? formatLocalTime(m.dateISO) : `${m.home.score ?? 0}–${m.away.score ?? 0}`;
         const chip = m.status === "live" ? `<span class="text-[#FF2E63] font-display">${esc(m.displayClock || "LIVE")}</span>` : m.status === "finished" ? `<span class="text-slate-500 font-display">${esc(m.statusDetail)}</span>` : `<span class="text-slate-400">${esc(score)}</span>`;
         return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-          ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" onerror="this.remove()">` : ""}
+          ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
           <span class="text-sm text-slate-200 truncate">${hl(m.home.shortName, q)} <span class="text-slate-500">vs</span> ${hl(m.away.shortName, q)}</span>
           <span class="ml-auto text-[11px] shrink-0 flex items-center gap-2"><span class="text-slate-500 hidden sm:inline">${esc(m.leagueShort)}</span>${chip}</span></button>`;
       });
 
-    // Players: rosters of clubs visible in loaded matches (+ My Club), ESPN-cached.
+    // Players: (1) rosters already in the session cache (zero network), then
+    // (2) rosters of clubs in loaded matches + My Club (ESPN-cached).
     let playerRows = [];
-    const scope = new Map();
-    getLoadedMatches().forEach((m) => {
-      if (m.home.id) scope.set(`${m.leagueSlug}:${m.home.id}`, { leagueSlug: m.leagueSlug, teamId: m.home.id, teamName: m.home.name });
-      if (m.away.id) scope.set(`${m.leagueSlug}:${m.away.id}`, { leagueSlug: m.leagueSlug, teamId: m.away.id, teamName: m.away.name });
-    });
-    const fav = getFavoriteClub();
-    if (fav?.id) scope.set(`${fav.leagueSlug}:${fav.id}`, { leagueSlug: fav.leagueSlug, teamId: fav.id, teamName: fav.name });
-    const scopeList = [...scope.values()];
-    const rosterResults = await Promise.allSettled(scopeList.map((s) => getRoster(s.leagueSlug, s.teamId).then((players) => ({ ...s, players }))));
-    if (mySeq !== seq) return;
-    for (const r of rosterResults) {
-      if (r.status !== "fulfilled") continue;
-      for (const p of r.value.players) {
-        if (playerRows.length >= 12) break;
-        if (!p.name.toLowerCase().includes(ql)) continue;
-        const idx = actions.length;
-        actions.push(() => { closeSearch(); location.hash = `#player/${r.value.leagueSlug}/${r.value.teamId}/${p.id}`; });
-        playerRows.push(`<button type="button" data-result="${idx}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-          <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#00F0FF] shrink-0">${esc(p.position || "?")}</span>
-          <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(p.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(r.value.teamName)}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</span></span></button>`);
+    const seenPlayers = new Set();
+    const pushPlayer = (leagueSlugP, teamIdP, teamNameP, p) => {
+      if (playerRows.length >= 6) return;
+      const key = `${leagueSlugP}:${teamIdP}:${p.id}`;
+      if (seenPlayers.has(key) || !p.name.toLowerCase().includes(ql)) return;
+      seenPlayers.add(key);
+      const idx = actions.length;
+      actions.push(() => { closeSearch(); location.hash = `#player/${leagueSlugP}/${teamIdP}/${p.id}`; });
+      playerRows.push(`<button type="button" data-result="${idx}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
+        <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#00F0FF] shrink-0">${esc(p.position || "?")}</span>
+        <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(p.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(teamNameP)}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</span></span></button>`);
+    };
+    const cachedTeams = new Set();
+    for (const cr of getCachedRosterPlayers()) {
+      cachedTeams.add(`${cr.leagueSlug}:${cr.teamId}`);
+      for (const p of cr.players) pushPlayer(cr.leagueSlug, cr.teamId, cr.teamName || cr.teamId, p);
+      if (playerRows.length >= 6) break;
+    }
+    if (playerRows.length < 6) {
+      const scope = new Map();
+      getLoadedMatches().forEach((m) => {
+        if (m.home.id) scope.set(`${m.leagueSlug}:${m.home.id}`, { leagueSlug: m.leagueSlug, teamId: m.home.id, teamName: m.home.name });
+        if (m.away.id) scope.set(`${m.leagueSlug}:${m.away.id}`, { leagueSlug: m.leagueSlug, teamId: m.away.id, teamName: m.away.name });
+      });
+      const favClub = getFavoriteClub();
+      if (favClub?.id) scope.set(`${favClub.leagueSlug}:${favClub.id}`, { leagueSlug: favClub.leagueSlug, teamId: favClub.id, teamName: favClub.name });
+      const scopeList = [...scope.values()].filter((s) => !cachedTeams.has(`${s.leagueSlug}:${s.teamId}`));
+      const rosterResults = await Promise.allSettled(scopeList.map((s) => getRoster(s.leagueSlug, s.teamId).then((players) => ({ ...s, players }))));
+      if (mySeq !== seq) return;
+      for (const r of rosterResults) {
+        if (r.status !== "fulfilled") continue;
+        for (const p of r.value.players) pushPlayer(r.value.leagueSlug, r.value.teamId, r.value.teamName, p);
         if (playerRows.length >= 6) break;
       }
-      if (playerRows.length >= 6) break;
     }
 
     if (mySeq !== seq) return;

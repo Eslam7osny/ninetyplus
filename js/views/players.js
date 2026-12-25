@@ -1,0 +1,189 @@
+import {
+  TOP5_LEAGUES, esc, getLeagueTeams, getTeamRoster,
+} from "../api.js";
+import { getFavoriteClub, getPlayersSelection, setPlayersSelection } from "../store.js";
+import { posGroup } from "../components/svgPitch.js";
+
+const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
+const POS_KEY = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
+const GROUP_COLORS = ["#00F0FF", "#38BDF8", "#8B5CF6", "#EC4899"];
+const initialsOf = (name) => String(name || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+
+export function mountPlayersExplorer(root) {
+  const saved = getPlayersSelection();
+  let leagueSlug = TOP5_LEAGUES.some((l) => l.slug === saved?.leagueSlug) ? saved.leagueSlug : "eng.1";
+  let teamId = saved?.teamId || null;
+  let teams = [];
+  let players = [];
+  let search = "";
+  let posFilter = "All";
+  let loadingTeams = true;
+  let loadingRoster = false;
+  let rosterError = false;
+  let mounted = true;
+  let seq = 0;
+
+  function shellHtml() {
+    const teamOptions = teams.map((t) => `<option value="${esc(t.id)}" ${String(t.id) === String(teamId) ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+    return `<div class="space-y-3.5">
+      <section class="glass rounded-2xl p-3 sm:p-4 pp-enter" aria-label="Players explorer controls">
+        <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose league">
+          ${TOP5_LEAGUES.map((l) => `<button type="button" data-players-league="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(l.short)}</button>`).join("")}
+          <label class="ml-auto flex items-center gap-2 text-xs text-slate-400">Club
+            <select id="pp-players-club" aria-label="Choose club" ${loadingTeams || !teams.length ? "disabled" : ""} class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 max-w-[220px]">
+              ${teamOptions || `<option value="">Loading clubs…</option>`}
+            </select>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 mt-3">
+          <label class="flex items-center gap-2 flex-1 min-w-[200px] rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 focus-within:border-[#00F0FF]/50 transition">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#00F0FF" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="pp-players-search" type="text" value="${esc(search)}" autocomplete="off" placeholder="Search players in this squad…" aria-label="Search players" class="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-slate-500 min-w-0">
+          </label>
+          <span class="flex flex-wrap gap-1.5" role="group" aria-label="Position filter">
+            ${POS_FILTERS.map((f) => `<button type="button" data-pos-filter="${f}" aria-pressed="${posFilter === f}" class="rounded-full px-3 py-1.5 text-xs font-display font-semibold border transition ${posFilter === f ? "bg-[#8B5CF6] border-[#8B5CF6] text-white" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${f}</button>`).join("")}
+          </span>
+        </div>
+      </section>
+      <div id="pp-players-grid"></div>
+    </div>`;
+  }
+
+  function gridHtml() {
+    if (loadingTeams) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading clubs from ESPN…</p></div>`;
+    if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading squad from ESPN…</p></div>`;
+    if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">Squad unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This club’s roster couldn’t be loaded from ESPN. Try another club or retry.</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
+    const q = search.trim().toLowerCase();
+    const visible = players.filter((p) => {
+      if (posFilter !== "All" && posGroup(p) !== POS_KEY[posFilter]) return false;
+      return !q || p.name.toLowerCase().includes(q);
+    });
+    const team = teams.find((t) => String(t.id) === String(teamId));
+    if (!visible.length) {
+      return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">No players found</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${q ? `Nothing matching “${esc(search)}”` : "No players in this filter"} in ${esc(team?.name || "this squad")}. Try another search or position.</p></div>`;
+    }
+    const cards = visible.map((p) => {
+      const g = Math.min(3, Math.max(0, posGroup(p)));
+      const color = GROUP_COLORS[g];
+      return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#00F0FF]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
+        <span class="absolute -right-1 -top-3 font-display font-bold text-6xl text-white/[0.06] select-none pointer-events-none" aria-hidden="true">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : "")}</span>
+        <span class="relative flex items-start gap-3">
+          <span class="w-12 h-12 shrink-0 grid place-items-center rounded-full font-display font-bold text-base text-[#04121A]" style="background:linear-gradient(135deg,${color},#0E1320 160%);color:#E6EAF2;border:1px solid ${color}">${esc(initialsOf(p.name))}</span>
+          <span class="min-w-0">
+            <span class="block font-display font-bold text-white leading-tight truncate group-hover:text-[#00F0FF] transition">${esc(p.name)}</span>
+            <span class="flex items-center gap-1.5 mt-1.5 flex-wrap">
+              <span class="text-[10px] font-display font-bold rounded px-1.5 py-0.5 border" style="color:${color};border-color:${color}66">${esc(p.posAbbr || p.position || POS_FILTERS[g + 1])}</span>
+              ${p.jersey !== "" && p.jersey != null ? `<span class="text-[10px] font-display text-slate-400 border border-white/12 rounded px-1.5 py-0.5">#${esc(p.jersey)}</span>` : ""}
+            </span>
+            <span class="flex items-center gap-1.5 mt-2 text-[11px] text-slate-400">
+              ${p.flag ? `<img src="${esc(p.flag)}" alt="" class="w-4 h-4 object-contain" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+              ${[p.age != null ? `Age ${esc(p.age)}` : "", p.height || "", p.nationality || ""].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+        </span></a>`;
+    }).join("");
+    return `<section aria-label="Squad players">
+      <p class="text-xs text-slate-500 font-display mb-2.5">${esc(team?.name || "")} · ${visible.length} player${visible.length === 1 ? "" : "s"}${posFilter !== "All" || q ? " shown" : ""}</p>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${cards}</div>
+    </section>`;
+  }
+
+  function renderShell() {
+    if (!mounted) return;
+    root.innerHTML = shellHtml();
+    updateGrid(true);
+  }
+  function updateGrid(keepFocus = false) {
+    if (!mounted) return;
+    const grid = root.querySelector("#pp-players-grid");
+    if (grid) grid.innerHTML = gridHtml();
+    if (keepFocus) {
+      const input = root.querySelector("#pp-players-search");
+      if (input && search) { input.value = search; }
+    }
+  }
+
+  async function loadRoster(bypass = false) {
+    if (!teamId) { players = []; updateGrid(); return; }
+    const mySeq = ++seq;
+    loadingRoster = true;
+    rosterError = false;
+    updateGrid();
+    try {
+      const data = await getTeamRoster(leagueSlug, teamId, { bypassCache: bypass });
+      if (!mounted || mySeq !== seq) return;
+      players = data.players || [];
+    } catch {
+      if (!mounted || mySeq !== seq) return;
+      players = [];
+      rosterError = true;
+    }
+    if (!mounted || mySeq !== seq) return;
+    loadingRoster = false;
+    updateGrid();
+  }
+
+  async function loadTeams(bypass = false) {
+    const mySeq = ++seq;
+    loadingTeams = true;
+    renderShell();
+    try {
+      const list = await getLeagueTeams(leagueSlug, { bypassCache: bypass });
+      if (!mounted || mySeq !== seq) return;
+      teams = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      if (!mounted || mySeq !== seq) return;
+      teams = [];
+    }
+    if (!mounted || mySeq !== seq) return;
+    // Default straight to the Favorite Club when it belongs to this league.
+    const fav = getFavoriteClub();
+    if (fav && fav.leagueSlug === leagueSlug && teams.some((t) => String(t.id) === String(fav.id))) teamId = fav.id;
+    else if (!teams.some((t) => String(t.id) === String(teamId))) teamId = teams[0]?.id || null;
+    setPlayersSelection(leagueSlug, teamId);
+    loadingTeams = false;
+    renderShell();
+    await loadRoster(bypass);
+  }
+
+  root.addEventListener("click", (e) => {
+    const leagueBtn = e.target.closest("[data-players-league]");
+    if (leagueBtn) {
+      const slug = leagueBtn.dataset.playersLeague;
+      if (slug === leagueSlug) return;
+      leagueSlug = slug;
+      teamId = null;
+      teams = []; // never leave the previous league's clubs in the dropdown
+      players = [];
+      loadingTeams = true;
+      setPlayersSelection(slug, null);
+      renderShell(); // dropdown immediately shows disabled "Loading clubs…"
+      loadTeams(false);
+      return;
+    }
+    const posBtn = e.target.closest("[data-pos-filter]");
+    if (posBtn) { posFilter = posBtn.dataset.posFilter; renderShell(); return; }
+    if (e.target.closest("[data-players-retry]")) { loadRoster(true); }
+  });
+  root.addEventListener("input", (e) => {
+    if (e.target.id === "pp-players-search") {
+      search = e.target.value;
+      updateGrid();
+    }
+  });
+  root.addEventListener("change", (e) => {
+    if (e.target.id === "pp-players-club") {
+      teamId = e.target.value || null;
+      setPlayersSelection(leagueSlug, teamId);
+      loadRoster(false);
+    }
+  });
+
+  renderShell();
+  loadTeams(false);
+
+  return function unmount() {
+    mounted = false;
+    seq += 1;
+  };
+}

@@ -35,7 +35,7 @@ function favCardHtml() {
       <button type="button" data-act="clear-club" title="Remove club" aria-label="Remove favorite club" class="text-slate-500 hover:text-[#FF2E63] transition text-base leading-none px-1">×</button>
     </div>
     <a href="#club/${esc(fav.leagueSlug)}/${esc(fav.id)}" class="flex items-center gap-2.5 mt-2 group">
-      ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-9 h-9 object-contain shrink-0" loading="lazy" onerror="this.remove()">` : ""}
+      ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-9 h-9 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
       <span class="min-w-0">
         <span class="block text-sm font-semibold text-white truncate group-hover:text-[#00F0FF] transition">${esc(fav.name)}</span>
         <span class="block text-[11px] text-slate-400 truncate">${esc(fav.leagueName || "")}</span>

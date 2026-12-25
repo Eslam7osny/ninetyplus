@@ -104,7 +104,7 @@ export function mountMatches(root) {
     const team = m[side];
     const fav = getFavoriteClub();
     const isFav = fav && String(team.id) === String(fav.id);
-    const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" onerror="this.remove()" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
+    const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
     const name = `<span class="truncate ${isFav ? "text-white font-bold" : "text-slate-200 font-medium"}"><span class="sm:hidden">${esc(team.abbr || team.shortName)}</span><span class="hidden sm:inline">${esc(team.shortName)}</span></span>`;
     const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="hidden md:inline shrink-0 opacity-60 hover:opacity-100 hover:text-[#00F0FF] text-slate-500 transition text-sm leading-none">◎</button>` : "";
     const clubLink = team.id
@@ -158,7 +158,8 @@ export function mountMatches(root) {
       const liveN = (g.data?.matches || []).filter((m) => m.status === "live").length;
       const fallbackBadge = g.data?.isFallback ? `<span class="text-[10px] font-display font-semibold text-amber-300 border border-amber-300/30 rounded-full px-2 py-0.5 shrink-0" title="No matches on the selected date — showing nearest matchday">Nearest · ${esc(formatDateLabel(g.data.effectiveDate))}</span>` : "";
       let body;
-      if (g.error) body = `<div class="px-4 py-5 text-sm text-slate-400 flex flex-wrap items-center gap-3">Couldn’t load this league right now.<button type="button" data-retry-league="${esc(g.league.slug)}" class="font-semibold text-[#00F0FF] hover:brightness-125">Retry</button></div>`;
+      if (g.pending) body = `<div class="px-4 py-4 space-y-2" aria-label="Loading ${esc(g.league.name)}"><div class="pp-skeleton h-9 rounded-xl"></div><div class="pp-skeleton h-9 rounded-xl w-5/6"></div></div>`;
+      else if (g.error) body = `<div class="px-4 py-5 text-sm text-slate-400 flex flex-wrap items-center gap-3">Couldn’t load this league right now.<button type="button" data-retry-league="${esc(g.league.slug)}" class="font-semibold text-[#00F0FF] hover:brightness-125">Retry</button></div>`;
       else if (!total) body = nearestLeagues.has(g.league.slug)
         ? `<p class="px-4 py-5 text-sm text-slate-500">No nearest matchday available for this league right now.</p>`
         : `<div class="px-4 py-5 flex flex-wrap items-center gap-x-4 gap-y-2"><p class="text-sm text-slate-400">No matches on <span class="text-white font-medium">${esc(formatDateLabel(selectedDate))}</span> in ${esc(g.league.name)}.</p><button type="button" data-nearest-league="${esc(g.league.slug)}" class="rounded-lg px-3 py-1.5 text-xs font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition">Show Nearest Matchday</button></div>`;
@@ -242,11 +243,23 @@ export function mountMatches(root) {
   async function load(bypass = false, keepGroups = false) {
     const mySeq = ++loadSeq;
     loading = true;
-    if (!keepGroups) { groups = []; loadError = false; } // never show the previous date's matches under a new date
-    if (!keepGroups) render();
-    const results = await Promise.allSettled(LEAGUES.map((l) => loadLeague(l, selectedDate, bypass)));
+    if (!keepGroups) {
+      // Never show the previous date's matches under a new date — but render
+      // per-league skeleton cards instantly and fill each as it arrives.
+      groups = LEAGUES.map((l) => ({ league: l, data: null, error: false, pending: true }));
+      loadError = false;
+      render();
+    }
+    // Parallel fetches; render progressively per league instead of blocking on the slowest.
+    const tasks = LEAGUES.map((l, idx) => loadLeague(l, selectedDate, bypass).then((res) => {
+      if (!mounted || mySeq !== loadSeq) return;
+      groups[idx] = res;
+      syncRegistryAndPulse();
+      render();
+    }));
+    await Promise.allSettled(tasks);
     if (!mounted || mySeq !== loadSeq) return; // a newer date/load superseded this one
-    groups = results.map((r) => (r.status === "fulfilled" ? r.value : { league: LEAGUES[results.indexOf(r)], data: null, error: true }));
+    groups.forEach((g) => { g.pending = false; });
     loadError = groups.every((g) => g.error);
     loading = false;
     syncRegistryAndPulse();
