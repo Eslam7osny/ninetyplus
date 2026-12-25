@@ -109,7 +109,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function statsHtml() {
     const rows = statRows();
     if (!rows.length) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Team Statistics</h2><p class="text-sm text-slate-400 mt-2">Team statistics aren't available yet for this match — ESPN publishes possession, shots and passes once play begins.</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Team Statistics</h2><p class="text-sm text-slate-400 mt-2">Stats will appear once the match begins.</p></section>`;
     }
     const body = rows.map(({ def, hv, av }) => {
       const max = Math.max(def.ratio ? (hv <= 1 ? hv * 100 : hv) : hv, def.ratio ? (av <= 1 ? av * 100 : av) : av, 0.0001);
@@ -158,7 +158,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function lineupsHtml() {
     const hasAny = summary.homeLineup.starters.length || summary.awayLineup.starters.length;
     if (!hasAny) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Official Lineups</h2><p class="text-sm text-slate-400 mt-2">Lineups aren't available yet for this match — ESPN publishes the starting XIs and benches closer to kickoff.</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Official Lineups</h2><p class="text-sm text-slate-400 mt-2">Lineups will be confirmed closer to kickoff.</p></section>`;
     }
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Official lineups">
       <h2 class="font-display font-bold text-white tracking-wide mb-4">Official Lineups &amp; Bench</h2>
@@ -169,7 +169,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function timelineHtml() {
     const evts = summary.events;
     if (!evts.length) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Match Events</h2><p class="text-sm text-slate-400 mt-2">${summary.status === "upcoming" ? "No events yet — goals, cards and substitutions will appear here live." : "No key events were returned by ESPN for this match."}</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">Match Events</h2><p class="text-sm text-slate-400 mt-2">${summary.status === "upcoming" ? "No events yet — goals, cards and substitutions will appear here live." : "No key events recorded for this match yet."}</p></section>`;
     }
     const rows = evts.map((e) => {
       let icon, main, sub = "";
@@ -211,7 +211,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function formHtml() {
     const entries = summary.form;
     if (!entries.length) {
-      return `<section class="glass rounded-2xl p-5 pp-enter h-full"><h2 class="font-display font-bold text-white tracking-wide">Recent Form</h2><p class="text-sm text-slate-400 mt-2">Recent form isn't available from ESPN for this fixture yet.</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter h-full"><h2 class="font-display font-bold text-white tracking-wide">Recent Form</h2><p class="text-sm text-slate-400 mt-2">Recent form isn't available for this fixture yet.</p></section>`;
     }
     const chip = (r) => `<span class="w-6 h-6 grid place-items-center rounded-full font-display text-[11px] font-bold ${r === "W" ? "bg-[#10B981] text-[#04121A]" : r === "L" ? "bg-[#FF2E63] text-white" : "bg-white/15 text-slate-200"}">${esc(r || "?")}</span>`;
     const blocks = entries.map((f) => {
@@ -241,7 +241,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function h2hHtml() {
     const h = summary.h2h;
     if (!h) {
-      return `<section class="glass rounded-2xl p-5 pp-enter h-full"><h2 class="font-display font-bold text-white tracking-wide">Head-to-Head</h2><p class="text-sm text-slate-400 mt-2">No head-to-head history was returned by ESPN for these teams yet.</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter h-full"><h2 class="font-display font-bold text-white tracking-wide">Head-to-Head</h2><p class="text-sm text-slate-400 mt-2">No head-to-head history is available for these teams yet.</p></section>`;
     }
     const rows = h.games.map((g) => `
       <li><a href="#match/${esc(leagueSlug)}/${esc(g.id)}" class="pp-match-row grid grid-cols-[86px_1fr_auto_1fr] items-center gap-2 py-2.5 px-2 rounded-lg border-b border-white/[0.05]">
@@ -267,15 +267,15 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
       root.innerHTML = `<div class="space-y-3" aria-label="Loading match summary">
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="pp-skeleton h-24 rounded-xl mt-4"></div></div>
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-4 w-40 rounded"></div><div class="pp-skeleton h-64 rounded-xl mt-3"></div></div>
-        <p class="text-sm text-slate-400 text-center">Fetching match summary from ESPN…</p></div>`;
+        <p class="text-sm text-slate-400 text-center">Loading match details…</p></div>`;
       return;
     }
     if (error || !summary) {
       root.innerHTML = `<div class="space-y-3">
         <a href="#matches" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#00F0FF]/40 transition"><span aria-hidden="true">←</span> Matches Hub</a>
         <div class="glass rounded-2xl px-5 py-10 text-center pp-enter">
-          <p class="font-display font-bold text-white text-lg">ESPN summary unavailable</p>
-          <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This match’s summary couldn’t be loaded. Check your connection, then try again — no placeholder data is shown.</p>
+          <p class="font-display font-bold text-white text-lg">Match details unavailable</p>
+          <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This match's details couldn't be loaded. Check your connection, then try again.</p>
           <button type="button" data-retry-summary class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
         </div></div>`;
       return;
@@ -352,6 +352,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
     btn.classList.toggle("pp-star-on", starred);
     btn.classList.toggle("text-slate-500", !starred);
   }
+  const abort = new AbortController();
   window.addEventListener("pp:refresh", onRefresh);
   window.addEventListener("pp:starred-changed", onStarredChanged);
 
@@ -359,13 +360,14 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
     if (e.target.closest("[data-refresh-detail]")) { load(true, true); return; }
     if (e.target.closest("[data-retry-summary]")) { load(true); return; }
     if (e.target.closest("[data-star-detail]")) { toggleStar(matchKey); }
-  });
+  }, { signal: abort.signal });
 
   render();
   load(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     seq += 1;
     if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
     if (pitchCtl) { pitchCtl.destroy(); pitchCtl = null; }

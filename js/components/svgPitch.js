@@ -1,7 +1,7 @@
 import { esc } from "../api.js";
 
 // Interactive SVG pitch: Tactical Lineup / Heatmap / Shot Map.
-// Coordinates: ESPN event fieldPositionX/Y are 0-100 in the shooting team's
+// Coordinates: event fieldPositionX/Y are 0-100 in the shooting team's
 // attacking direction (toward 100). Away events are mirrored (100-x) so both
 // teams attack their real goal on one shared pitch.
 const PW = 800, PH = 520;
@@ -45,7 +45,7 @@ export function posGroup(p) {
   return 2; // midfield + anything else
 }
 
-// Group starters into pitch lines by role (ESPN roster order is not formation order).
+// Group starters into pitch lines by role (roster order is not formation order).
 function groupedStarters(starters) {
   const sorted = [...starters].sort((a, b) => (a.formationPlace || 0) - (b.formationPlace || 0));
   const by = (fn) => sorted.filter(fn);
@@ -157,16 +157,16 @@ function noticeFor(data, mode) {
   if (mode === "tactical") {
     return hasLineups
       ? null
-      : "Lineups not available yet — ESPN publishes formations and starting XIs closer to kickoff.";
+      : "Lineups not available yet — confirmed starting XIs appear closer to kickoff.";
   }
   if (mode === "heatmap") {
     return pts
-      ? `Derived from ${pts} ESPN events with pitch coordinates (scoring plays). Full player-tracking heatmap data isn't provided in this feed; away events are mirrored to their attacking goal.`
-      : "Heatmap data isn't available — ESPN's summary feed doesn't include pitch-coordinate tracking for this match yet.";
+      ? `Derived from ${pts} events with pitch coordinates (scoring plays). Full player-tracking heatmap data isn't available for this match; away events are mirrored to their attacking goal.`
+      : "Heatmap data isn't available for this match yet.";
   }
   return pts
     ? `Shot map plotted from ${pts} scoring events with coordinates (xG values aren't provided by this feed). Total shots — home: ${totalShots} away. Away events mirrored to their attacking goal.`
-    : "Shot coordinates aren't available in this ESPN summary yet — no scoring events with pitch positions have been recorded.";
+    : "Shot coordinates aren't available for this match yet — no scoring events with pitch positions have been recorded.";
 }
 
 /** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */

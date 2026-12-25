@@ -48,10 +48,10 @@ function favCardHtml() {
 function apiStatusHtml() {
   const { state, updatedAt } = getApiStatus();
   const map = {
-    idle: { dot: "bg-slate-500", text: "ESPN API · Idle" },
-    loading: { dot: "bg-amber-400 animate-pulse", text: "ESPN API · Connecting…" },
-    ok: { dot: "bg-[#10B981]", text: "ESPN API · Live" },
-    error: { dot: "bg-[#FF2E63]", text: "ESPN API · Offline" },
+    idle: { dot: "bg-slate-500", text: "Live data · Idle" },
+    loading: { dot: "bg-amber-400 animate-pulse", text: "Live data · Connecting…" },
+    ok: { dot: "bg-[#10B981]", text: "Live data · Connected" },
+    error: { dot: "bg-[#FF2E63]", text: "Live data · Offline" },
   };
   const m = map[state] || map.idle;
   const time = updatedAt ? ` · ${formatLocalTime(updatedAt)}` : "";
@@ -97,7 +97,7 @@ export function renderSidebar(root) {
 
       <div class="mt-auto px-4 py-4 border-t border-white/[0.07] shrink-0">
         <div class="flex items-center gap-2.5" id="pp-api-status">${apiStatusHtml()}</div>
-        <p class="pp-side-label text-[11px] text-slate-600 mt-2">Data: ESPN public scoreboard · refreshes live</p>
+        <p class="pp-side-label text-[11px] text-slate-600 mt-2">Live scores &amp; stats · auto-refreshing</p>
       </div>
     </aside>`;
 

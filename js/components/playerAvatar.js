@@ -6,7 +6,13 @@ export function playerInitials(name) {
 }
 
 let observer = null;
-const observedSpans = new WeakSet();
+let observedSpans = new WeakSet();
+
+/** Disconnect the shared observer (call from view unmounts to avoid leaks). */
+export function teardownPlayerAvatars() {
+  if (observer) { observer.disconnect(); observer = null; }
+  observedSpans = new WeakSet();
+}
 
 function applyPhoto(span, url) {
   const layer = span.querySelector("[data-avatar-layer]");
@@ -24,7 +30,7 @@ function applyPhoto(span, url) {
   if (img.complete && img.naturalWidth > 0) requestAnimationFrame(() => { img.style.opacity = "1"; });
 }
 
-function hydrateSpan(span, { skipEspn = false } = {}) {
+function hydrateSpan(span, { skipCdn = false } = {}) {
   if (!span || span.dataset.avatarDone) return;
   span.dataset.avatarDone = "1";
   const cached = getCachedPhotoSync({ id: span.dataset.playerId, name: span.dataset.playerName });
@@ -33,7 +39,7 @@ function hydrateSpan(span, { skipEspn = false } = {}) {
   const attempt = () => resolvePlayerPhoto(
     { id: span.dataset.playerId, name: span.dataset.playerName },
     span.dataset.teamName || "",
-    { skipEspn }
+    { skipCdn }
   );
   const tryOnce = (retryCount) => {
     attempt().then((url) => {

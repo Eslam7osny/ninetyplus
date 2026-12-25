@@ -47,7 +47,7 @@ export function mountNews(root) {
     if (loading && !articles.length) {
       body = `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5" aria-label="Loading news">${[1, 2, 3, 4, 5, 6].map(() => `<div class="glass rounded-2xl overflow-hidden"><div class="pp-skeleton h-36"></div><div class="p-4"><div class="pp-skeleton h-4 w-3/4 rounded"></div><div class="pp-skeleton h-3 w-full rounded mt-2"></div><div class="pp-skeleton h-3 w-2/3 rounded mt-1.5"></div></div></div>`).join("")}</div>`;
     } else if (error && !articles.length) {
-      body = `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">News unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">ESPN news couldn’t be loaded right now. Check your connection, then try again — no placeholder stories are shown.</p><button type="button" data-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
+      body = `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">News unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">News couldn't be loaded right now. Check your connection, then try again.</p><button type="button" data-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
     } else {
       const visible = articles.filter((a) => matchesCategory(a, category));
       if (!visible.length) {
@@ -102,6 +102,7 @@ export function mountNews(root) {
     render();
   }
 
+  const abort = new AbortController();
   function onRefresh() { load(true); }
   window.addEventListener("pp:refresh", onRefresh);
 
@@ -118,13 +119,14 @@ export function mountNews(root) {
     const catBtn = e.target.closest("[data-news-category]");
     if (catBtn) { category = catBtn.dataset.newsCategory; render(); return; }
     if (e.target.closest("[data-news-refresh]") || e.target.closest("[data-news-retry]")) load(true);
-  });
+  }, { signal: abort.signal });
 
   render();
   load(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     seq += 1;
     window.removeEventListener("pp:refresh", onRefresh);
   };

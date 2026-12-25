@@ -141,12 +141,12 @@ export function mountMatches(root) {
 
   function groupsHtml() {
     if (loading && !groups.length) {
-      return `<div class="space-y-3 mt-4" aria-label="Loading matches">${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4"><div class="pp-skeleton h-4 w-44 rounded"></div><div class="pp-skeleton h-12 rounded-xl mt-3"></div><div class="pp-skeleton h-12 rounded-xl mt-2"></div></div>`).join("")}<p class="text-sm text-slate-400 text-center pt-1">Fetching live fixtures from ESPN…</p></div>`;
+      return `<div class="space-y-3 mt-4" aria-label="Loading matches">${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4"><div class="pp-skeleton h-4 w-44 rounded"></div><div class="pp-skeleton h-12 rounded-xl mt-3"></div><div class="pp-skeleton h-12 rounded-xl mt-2"></div></div>`).join("")}<p class="text-sm text-slate-400 text-center pt-1">Loading fixtures…</p></div>`;
     }
     if (loadError) {
       return `<div class="glass rounded-2xl mt-4 px-5 py-10 text-center pp-enter">
-        <p class="font-display font-bold text-white text-lg">ESPN unreachable</p>
-        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">Live fixtures couldn’t be loaded. Check your connection, then try again — the sidebar API indicator will show when ESPN responds.</p>
+        <p class="font-display font-bold text-white text-lg">Couldn't load fixtures</p>
+        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">Live fixtures couldn't be loaded. Check your connection and try again.</p>
         <button type="button" data-refresh class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
       </div>`;
     }
@@ -321,6 +321,7 @@ export function mountMatches(root) {
     if (date && date !== selectedDate) { setDate(date); }
     else render();
   }
+  const abort = new AbortController(); // root listeners below die with the view
   window.addEventListener("pp:refresh", onRefresh);
   window.addEventListener("pp:starred-changed", onStarred);
   window.addEventListener("pp:favorite-changed", onFavorite);
@@ -370,20 +371,21 @@ export function mountMatches(root) {
     if (collapse) { const s = collapse.dataset.collapse; expanded.has(s) ? expanded.delete(s) : expanded.add(s); render(); return; }
     const row = e.target.closest("[data-match-key]");
     if (row) location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`;
-  });
+  }, { signal: abort.signal });
   root.addEventListener("keydown", (e) => {
     const row = e.target.closest?.("[data-match-key]");
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`; }
-  });
+  }, { signal: abort.signal });
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-cal" && e.target.value) setDate(e.target.value.replaceAll("-", ""));
-  });
+  }, { signal: abort.signal });
 
   render();
   load(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     stopPulse();
     window.removeEventListener("pp:refresh", onRefresh);
     window.removeEventListener("pp:starred-changed", onStarred);

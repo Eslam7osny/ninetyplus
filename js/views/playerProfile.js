@@ -3,7 +3,7 @@ import {
 } from "../api.js";
 import { openCyberCard } from "../components/cyberCard.js";
 import { posGroup, zonePitchSvg } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
+import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const RADAR_DEFS = [
   { key: "appearances", label: "Appearances" },
@@ -112,7 +112,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     if (!other) {
       body = `<p class="text-sm text-slate-400 mt-3">Pick a teammate to compare.</p>`;
     } else if (axes.length < 3) {
-      body = `<p class="text-sm text-slate-400 mt-3 leading-relaxed">ESPN doesn't expose detailed per-player season statistics for ${esc(other.name)} and ${esc(player.name)} in this feed, so a radar comparison isn't available yet. Identity details above are unaffected.</p>`;
+      body = `<p class="text-sm text-slate-400 mt-3 leading-relaxed">Detailed season statistics aren't available for ${esc(other.name)} and ${esc(player.name)} yet, so a radar comparison isn't available. Identity details above are unaffected.</p>`;
     } else {
       body = `<div class="relative h-72 mt-2"><canvas id="pp-radar-canvas" aria-label="Radar comparison chart"></canvas></div>
         <p class="text-[11px] text-slate-500 mt-1">Axes normalized to the pair's maximum per stat; raw values below.</p>
@@ -172,7 +172,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       root.innerHTML = `<div class="space-y-3" aria-label="Loading player profile">
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-6 w-64 rounded"></div><div class="pp-skeleton h-32 rounded-xl mt-4"></div></div>
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-4 w-40 rounded"></div><div class="pp-skeleton h-56 rounded-xl mt-3"></div></div>
-        <p class="text-sm text-slate-400 text-center">Fetching player profile from ESPN…</p></div>`;
+        <p class="text-sm text-slate-400 text-center">Loading player profile…</p></div>`;
       return;
     }
     if (notFound || !player) {
@@ -180,7 +180,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#00F0FF]/40 transition"><span aria-hidden="true">←</span> Club Hub</a>
         <div class="glass rounded-2xl px-5 py-10 text-center pp-enter">
           <p class="font-display font-bold text-white text-lg">Player not found</p>
-          <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This player isn’t in the club’s current ESPN squad list. Browse the roster to find the right profile.</p>
+          <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This player isn't in the club's current squad list. Browse the roster to find the right profile.</p>
           <div class="mt-4 flex flex-wrap justify-center gap-2">
             <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="rounded-xl px-4 py-2 text-sm font-semibold border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition">Open Club Hub</a>
             <a href="#players" class="rounded-xl px-4 py-2 text-sm font-semibold border border-white/15 text-slate-300 hover:text-white transition">Players Explorer</a>
@@ -263,8 +263,9 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       buildChart();
     }
   }
-  root.addEventListener("click", onRootClick);
-  root.addEventListener("change", onRootChange);
+  const abort = new AbortController();
+  root.addEventListener("click", onRootClick, { signal: abort.signal });
+  root.addEventListener("change", onRootChange, { signal: abort.signal });
 
   render();
   load(false);
@@ -274,7 +275,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     seq += 1;
     destroyChart();
     // Root element is reused across routes — always detach view listeners.
-    root.removeEventListener("click", onRootClick);
-    root.removeEventListener("change", onRootChange);
+    abort.abort();
+    teardownPlayerAvatars();
   };
 }

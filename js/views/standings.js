@@ -100,13 +100,13 @@ export function mountStandings(root) {
     if (loading && !data) {
       root.innerHTML = `<div class="space-y-3" aria-label="Loading standings">
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-56 rounded"></div><div class="pp-skeleton h-72 rounded-xl mt-4"></div></div>
-        <p class="text-sm text-slate-400 text-center">Fetching live standings from ESPN…</p></div>`;
+        <p class="text-sm text-slate-400 text-center">Loading standings…</p></div>`;
       return;
     }
     if (error || !data) {
       root.innerHTML = `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter">
         <p class="font-display font-bold text-white text-lg">Standings unavailable</p>
-        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This league table couldn’t be loaded from ESPN. Check your connection, then try again.</p>
+        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This league table couldn't be loaded. Check your connection, then try again.</p>
         <button type="button" data-standings-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
       </div>`;
       return;
@@ -138,7 +138,7 @@ export function mountStandings(root) {
           </button>
         </span>
       </div>
-      <p class="text-xs text-slate-500 mt-2.5">${esc(league.name)} · ${esc(effectiveLabel)} · colored bar = qualification / relegation zone (per ESPN notes)</p>
+      <p class="text-xs text-slate-500 mt-2.5">${esc(league.name)} · ${esc(effectiveLabel)} · colored bar = qualification / relegation zone</p>
     </div>`;
 
     const tablesHtml = data.groups.map((g) => {
@@ -211,8 +211,8 @@ export function mountStandings(root) {
         <h3 class="font-display font-bold text-white tracking-wide">Knockout Bracket</h3>
         <span class="text-xs text-slate-400">${esc(effectiveLabel)}</span>
       </div>
-      ${bracket === null ? `<div class="pp-skeleton h-56 rounded-xl"></div><p class="text-sm text-slate-400 mt-3">Checking ESPN knockout fixtures…</p>` : `${bracketSvg(bracket)}${championHtml}
-      <p class="text-sm text-slate-400 mt-3 leading-relaxed">${bracket.isKnockout ? `${tieCount} knockout tie(s) from ESPN plotted above — two-legged ties show aggregate scores, winners highlighted in gold.` : "Knockout stage matchups pending — ESPN hasn't published knockout fixtures for this season yet. This bracket populates automatically once the knockout rounds are drawn."}</p>`}
+      ${bracket === null ? `<div class="pp-skeleton h-56 rounded-xl"></div><p class="text-sm text-slate-400 mt-3">Checking knockout fixtures…</p>` : `${bracketSvg(bracket)}${championHtml}
+      <p class="text-sm text-slate-400 mt-3 leading-relaxed">${bracket.isKnockout ? `${tieCount} knockout tie(s) plotted above — two-legged ties show aggregate scores, winners highlighted in gold.` : "Knockout matchups will appear once the draw is confirmed."}</p>`}
     </section>` : "";
 
     root.innerHTML = `<div class="space-y-3.5">${toolbar}${tablesHtml}
@@ -261,6 +261,7 @@ export function mountStandings(root) {
 
   function onRefresh() { load(true); }
   function onFavorite() { if (mounted && data) render(); }
+  const abort = new AbortController();
   window.addEventListener("pp:refresh", onRefresh);
   window.addEventListener("pp:favorite-changed", onFavorite);
 
@@ -278,20 +279,21 @@ export function mountStandings(root) {
     }
     if (e.target.closest("[data-standings-refresh]")) { load(true); return; }
     if (e.target.closest("[data-standings-retry]")) { load(true); }
-  });
+  }, { signal: abort.signal });
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-season-select") {
       seasonYear = e.target.value ? Number(e.target.value) : null;
       data = null; bracket = null;
       load(false);
     }
-  });
+  }, { signal: abort.signal });
 
   render();
   load(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     seq += 1;
     window.removeEventListener("pp:refresh", onRefresh);
     window.removeEventListener("pp:favorite-changed", onFavorite);

@@ -62,7 +62,7 @@ export function renderMyClubBanner(root) {
       if (mySeq !== seq) return;
       if (cachedGames && cachedKey === key) { paintDetail(cachedGames); return; }
       const detail = root.querySelector("#pp-banner-detail");
-      if (detail) detail.textContent = "Fixtures unavailable — ESPN unreachable.";
+      if (detail) detail.textContent = "Fixtures unavailable right now.";
     }
   }
 

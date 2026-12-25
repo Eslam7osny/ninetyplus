@@ -4,7 +4,7 @@ import {
 } from "../api.js";
 import { getFavoriteClub, setFavoriteClub } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
+import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const GROUPS = [
   { key: 0, label: "Goalkeepers", short: "GK" },
@@ -75,9 +75,9 @@ export function mountClub(root, leagueSlug, teamId) {
   }
 
   function rosterHtml() {
-    if (!rosterData) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">Squad roster unavailable right now — ESPN didn’t return a roster for this club.</p></section>`;
+    if (!rosterData) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">Squad roster unavailable right now.</p></section>`;
     const players = rosterData.players;
-    if (!players.length) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">No squad players were returned by ESPN for this club yet.</p></section>`;
+    if (!players.length) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">No squad players are listed for this club yet.</p></section>`;
     const sections = GROUPS.map((g) => {
       const list = players.filter((p) => groupOf(p) === g.key);
       if (!list.length) return "";
@@ -116,7 +116,7 @@ export function mountClub(root, leagueSlug, teamId) {
   }
 
   function fixturesHtml() {
-    if (!schedule) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">Fixtures unavailable right now — ESPN didn’t return a schedule for this club.</p></section>`;
+    if (!schedule) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">Fixtures unavailable right now.</p></section>`;
     const finished = schedule.filter((m) => m.status === "finished");
     const live = schedule.filter((m) => m.status === "live");
     const upcoming = schedule.filter((m) => m.status === "upcoming");
@@ -131,7 +131,7 @@ export function mountClub(root, leagueSlug, teamId) {
       return gf > ga ? "W" : gf < ga ? "L" : "D";
     };
     if (!last5.length && !next5.length && !live.length) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">No fixtures were returned by ESPN for this club this season yet.</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">No fixtures are listed for this club this season yet.</p></section>`;
     }
     return `<div class="space-y-3.5">
       ${live.length ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter border-[#FF2E63]/30" style="border-color:rgba(255,46,99,0.3)"><h3 class="font-display font-bold text-[#FF2E63] tracking-wide flex items-center gap-2"><span class="live-dot w-2 h-2 rounded-full"></span>Live now</h3><ol class="list-none mt-3 space-y-2">${live.map((m) => fixtureRow(m, wdlBadge("D"))).join("")}</ol></section>` : ""}
@@ -151,7 +151,7 @@ export function mountClub(root, leagueSlug, teamId) {
       root.innerHTML = `<div class="space-y-3" aria-label="Loading club hub">
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-6 w-64 rounded"></div><div class="pp-skeleton h-20 rounded-xl mt-4"></div></div>
         <div class="glass rounded-2xl p-5"><div class="pp-skeleton h-4 w-40 rounded"></div><div class="pp-skeleton h-56 rounded-xl mt-3"></div></div>
-        <p class="text-sm text-slate-400 text-center">Fetching squad and fixtures from ESPN…</p></div>`;
+        <p class="text-sm text-slate-400 text-center">Loading squad and fixtures…</p></div>`;
       return;
     }
     root.innerHTML = `<div class="space-y-3.5">${headerHtml()}${tabsHtml()}${activeTab === "roster" ? rosterHtml() : fixturesHtml()}</div>`;
@@ -193,6 +193,7 @@ export function mountClub(root, leagueSlug, teamId) {
 
   function onFavorite() { if (mounted) render(); }
   function onRefresh() { load(true); }
+  const abort = new AbortController();
   window.addEventListener("pp:favorite-changed", onFavorite);
   window.addEventListener("pp:refresh", onRefresh);
 
@@ -214,14 +215,16 @@ export function mountClub(root, leagueSlug, teamId) {
         });
       }
     }
-  });
+  }, { signal: abort.signal });
 
   render();
   load(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     seq += 1;
+    teardownPlayerAvatars();
     window.removeEventListener("pp:favorite-changed", onFavorite);
     window.removeEventListener("pp:refresh", onRefresh);
   };

@@ -182,7 +182,7 @@ export function renderHeader(root) {
       });
 
     // Players: (1) rosters already in the session cache (zero network), then
-    // (2) rosters of clubs in loaded matches + My Club (ESPN-cached).
+    // (2) rosters of clubs in loaded matches + My Club (cached).
     let playerRows = [];
     const seenPlayers = new Set();
     const pushPlayer = (leagueSlugP, teamIdP, teamNameP, p) => {

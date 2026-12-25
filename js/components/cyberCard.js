@@ -10,8 +10,10 @@ function statCell(label, value) {
  * team: normalized team ({name, logo, abbr}) — leagueName passed separately.
  * Returns a close() function. Print uses body.pp-printing-card (see theme.css).
  */
+let activeCloseCard = null;
 export function openCyberCard({ player, team, leagueName = "", leagueShort = "", accent = "#00F0FF" } = {}) {
-  // Singleton guard: never stack two collector cards.
+  // Singleton guard: never stack two collector cards (full cleanup of the old one).
+  if (activeCloseCard) { try { activeCloseCard(); } catch { /* noop */ } }
   document.querySelectorAll(".cyber-card-backdrop").forEach((el) => el.remove());
   const backdrop = document.createElement("div");
   backdrop.className = "cyber-card-backdrop fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto";
@@ -45,7 +47,7 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
           ${statCell("Born", dobLabel)}
         </div>
         <div class="relative flex items-end justify-between mt-5 pt-3 border-t border-white/[0.08]">
-          <span class="text-[9px] font-display tracking-[0.22em] text-slate-500">OFFICIAL CYBER CARD · SPRINT 4</span>
+          <span class="text-[9px] font-display tracking-[0.22em] text-slate-500">OFFICIAL CYBER CARD</span>
           <span class="flex gap-[3px]" aria-hidden="true">${[3, 1, 2, 1, 3, 1, 1, 2, 3, 1].map((w) => `<span class="inline-block h-5 bg-slate-300/70" style="width:${w}px"></span>`).join("")}</span>
         </div>
       </div>
@@ -68,6 +70,7 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
   window.addEventListener("pp:route-changed", onRoute);
 
   function close() {
+    if (activeCloseCard === close) activeCloseCard = null;
     window.removeEventListener("afterprint", onAfterPrint);
     window.removeEventListener("pp:route-changed", onRoute);
     document.removeEventListener("keydown", onKey, true);
@@ -86,5 +89,6 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
     }
   });
   backdrop.querySelector("[data-cyber-print]")?.focus();
+  activeCloseCard = close;
   return close;
 }

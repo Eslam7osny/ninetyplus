@@ -3,7 +3,7 @@ import {
 } from "../api.js";
 import { getFavoriteClub, getPlayersSelection, setPlayersSelection } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
+import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
 const POS_KEY = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
@@ -49,9 +49,9 @@ export function mountPlayersExplorer(root) {
   }
 
   function gridHtml() {
-    if (loadingTeams) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading clubs from ESPN…</p></div>`;
-    if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading squad from ESPN…</p></div>`;
-    if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">Squad unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This club’s roster couldn’t be loaded from ESPN. Try another club or retry.</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
+    if (loadingTeams) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading clubs…</p></div>`;
+    if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">Loading squad…</p></div>`;
+    if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">Squad unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">This club's roster couldn't be loaded. Try another club or retry.</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
     const q = search.trim().toLowerCase();
     const visible = players.filter((p) => {
       if (posFilter !== "All" && posGroup(p) !== POS_KEY[posFilter]) return false;
@@ -146,6 +146,7 @@ export function mountPlayersExplorer(root) {
     await loadRoster(bypass);
   }
 
+  const abort = new AbortController();
   root.addEventListener("click", (e) => {
     const leagueBtn = e.target.closest("[data-players-league]");
     if (leagueBtn) {
@@ -164,26 +165,28 @@ export function mountPlayersExplorer(root) {
     const posBtn = e.target.closest("[data-pos-filter]");
     if (posBtn) { posFilter = posBtn.dataset.posFilter; renderShell(); return; }
     if (e.target.closest("[data-players-retry]")) { loadRoster(true); }
-  });
+  }, { signal: abort.signal });
   root.addEventListener("input", (e) => {
     if (e.target.id === "pp-players-search") {
       search = e.target.value;
       updateGrid();
     }
-  });
+  }, { signal: abort.signal });
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-players-club") {
       teamId = e.target.value || null;
       setPlayersSelection(leagueSlug, teamId);
       loadRoster(false);
     }
-  });
+  }, { signal: abort.signal });
 
   renderShell();
   loadTeams(false);
 
   return function unmount() {
     mounted = false;
+    abort.abort();
     seq += 1;
+    teardownPlayerAvatars();
   };
 }

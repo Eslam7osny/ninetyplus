@@ -148,7 +148,7 @@ const inFlight = new Map();
  * Resolve a player photo URL (or null). player: {id, name, headshot?}.
  * Uses cache -> ESPN CDN -> TheSportsDB -> Wikipedia -> negative cache.
  */
-export function resolvePlayerPhoto(player, teamName = "", { skipEspn = false } = {}) {
+export function resolvePlayerPhoto(player, teamName = "", { skipCdn = false } = {}) {
   if (!player?.id && !player?.name) return Promise.resolve(null);
   const key = photoCacheKey(player);
   const cached = getCachedPhotoSync(player);
@@ -158,7 +158,7 @@ export function resolvePlayerPhoto(player, teamName = "", { skipEspn = false } =
   if (existing) return existing;
   const promise = (async () => {
     try {
-      if (!skipEspn) {
+      if (!skipCdn) {
         const espnUrl = typeof player.headshot === "string" && player.headshot
           ? player.headshot
           : player.id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${player.id}.png` : "";

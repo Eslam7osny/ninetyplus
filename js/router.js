@@ -24,9 +24,9 @@ function parseRoute() {
   return { route: "matches", parts };
 }
 
-function placeholderHtml(title, sprint, text) {
+function placeholderHtml(title, eyebrow, text) {
   return `<section class="glass rounded-2xl px-5 py-12 text-center pp-enter max-w-xl mx-auto mt-6">
-    <p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#00F0FF]">${esc(sprint)} · Coming next</p>
+    <p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#00F0FF]">${esc(eyebrow)}</p>
     <h2 class="font-display font-bold text-white text-2xl mt-2">${esc(title)}</h2>
     <p class="text-sm text-slate-400 mt-2 leading-relaxed">${esc(text)}</p>
     <a href="#matches" class="inline-block mt-5 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110 transition">Back to Matches Hub</a>
@@ -80,7 +80,7 @@ export function startRouter(viewRoot) {
       }
     } else {
       const p = PLACEHOLDERS[route];
-      viewRoot.innerHTML = placeholderHtml(p.title, p.sprint, p.text);
+      viewRoot.innerHTML = placeholderHtml(p.title, p.eyebrow, p.text);
     }
     if (route !== "matches") window.scrollTo({ top: 0 });
   }
