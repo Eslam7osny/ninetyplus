@@ -3,7 +3,7 @@ import {
 } from "../api.js";
 import { getFavoriteClub, getPlayersSelection, setPlayersSelection } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
+import { coachCardHtml, initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
 const POS_KEY = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
@@ -14,6 +14,7 @@ export function mountPlayersExplorer(root) {
   let teamId = saved?.teamId || null;
   let teams = [];
   let players = [];
+  let coach = null;
   let search = "";
   let posFilter = "All";
   let loadingTeams = true;
@@ -61,7 +62,7 @@ export function mountPlayersExplorer(root) {
     if (!visible.length) {
       return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">No players found</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${q ? `Nothing matching “${esc(search)}”` : "No players in this filter"} in ${esc(team?.name || "this squad")}. Try another search or position.</p></div>`;
     }
-    const cards = visible.map((p) => {
+    const cardFor = (p) => {
       const g = Math.min(3, Math.max(0, posGroup(p)));
       const color = GROUP_COLORS[g];
       return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#00F0FF]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
@@ -75,16 +76,33 @@ export function mountPlayersExplorer(root) {
               ${p.jersey !== "" && p.jersey != null ? `<span class="text-[10px] font-display text-slate-400 border border-white/12 rounded px-1.5 py-0.5">#${esc(p.jersey)}</span>` : ""}
             </span>
             <span class="flex items-center gap-1.5 mt-2 text-[11px] text-slate-400">
-              ${p.flag ? `<img src="${esc(p.flag)}" alt="" class="w-4 h-4 object-contain" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+              ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain" onerror="this.remove()">` : ""}
               ${[p.age != null ? `Age ${esc(p.age)}` : "", p.height || "", p.nationality || ""].filter(Boolean).join(" · ")}
             </span>
           </span>
         </span></a>`;
-    }).join("");
-    return `<section aria-label="Squad players">
-      <p class="text-xs text-slate-500 font-display mb-2.5">${esc(team?.name || "")} · ${visible.length} player${visible.length === 1 ? "" : "s"}${posFilter !== "All" || q ? " shown" : ""}</p>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${cards}</div>
-    </section>`;
+    };
+    const SECTION_DEFS = [
+      { key: 0, label: "Goalkeepers" },
+      { key: 1, label: "Defenders" },
+      { key: 2, label: "Midfielders" },
+      { key: 3, label: "Forwards" },
+    ];
+    const sections = SECTION_DEFS
+      .filter((sec) => posFilter === "All" || POS_KEY[posFilter] === sec.key)
+      .map((sec) => {
+        const list = visible.filter((p) => Math.min(3, Math.max(0, posGroup(p))) === sec.key);
+        if (!list.length) return "";
+        return `<section aria-label="${esc(sec.label)}">
+          <h3 class="flex items-center gap-2 font-display font-bold text-white tracking-wide mb-2.5"><span class="w-2 h-2 rounded-full" style="background:${GROUP_COLORS[sec.key]}"></span>${esc(sec.label)}<span class="text-[10px] font-display text-slate-400 border border-white/15 rounded-full px-1.5 py-px">${list.length}</span></h3>
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map(cardFor).join("")}</div>
+        </section>`;
+      }).join("");
+    return `<div class="space-y-6">
+      ${coach ? coachCardHtml(coach, team?.name || "") : ""}
+      <p class="text-xs text-slate-500 font-display">${esc(team?.name || "")} · ${visible.length} player${visible.length === 1 ? "" : "s"}${posFilter !== "All" || q ? " shown" : ""}</p>
+      ${sections}
+    </div>`;
   }
 
   function renderShell() {
@@ -113,6 +131,7 @@ export function mountPlayersExplorer(root) {
       const data = await getTeamRoster(leagueSlug, teamId, { bypassCache: bypass });
       if (!mounted || mySeq !== seq) return;
       players = data.players || [];
+      coach = data.coach || null;
     } catch {
       if (!mounted || mySeq !== seq) return;
       players = [];

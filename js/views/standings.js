@@ -1,7 +1,8 @@
 import {
-  TOP5_LEAGUES, esc, formatLocalTime, getStandings, getUclKnockoutFixtures, leagueBySlug, localYYYYMMDDOfISO,
+  TOP5_LEAGUES, esc, formatLocalTime, getLeagueLeaders, getStandings, getUclKnockoutFixtures, leagueBySlug, localYYYYMMDDOfISO,
 } from "../api.js";
 import { getFavoriteClub, getSelectedLeague, setSelectedLeague } from "../store.js";
+import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 function zoneFor(entry, leagueSlug, total) {
   if (entry.note) return { color: entry.note.color || "#64748B", label: entry.note.description || "" };
@@ -91,8 +92,47 @@ export function mountStandings(root) {
   let error = false;
   let mounted = true;
   let seq = 0;
+  let viewTab = "standings"; // "standings" | "leaders"
+  let leaders = null;
+  let leadersLoading = false;
+  let leadersError = false;
+  let leadersSeq = 0;
 
   const allEntries = () => (data?.groups || []).flatMap((g) => g.entries);
+
+  function leaderRow(row, mainValue, mainLabel, extraHtml = "") {
+    const p = row.player, t = row.team;
+    return `<li class="flex items-center gap-2.5 py-2 border-b border-white/[0.05] last:border-b-0">
+      <span class="font-display font-bold text-slate-500 w-5 shrink-0">${esc(row.rank)}</span>
+      ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", teamName: t.name || "" })}
+      <span class="min-w-0">
+        ${p.id ? `<a href="#player/${esc(leagueSlug)}/${esc(t.id)}/${esc(p.id)}" class="block text-sm font-medium text-white hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>` : `<span class="block text-sm text-white truncate">${esc(p.name)}</span>`}
+        ${t.id ? `<a href="#club/${esc(leagueSlug)}/${esc(t.id)}" class="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition truncate">${t.logo ? `<img src="${esc(t.logo)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain shrink-0" onerror="this.remove()">` : ""}<span class="truncate">${esc(t.name)}</span></a>` : `<span class="block text-[11px] text-slate-500 truncate">${esc(t.name)}</span>`}
+      </span>
+      <span class="ml-auto text-right shrink-0">
+        <span class="font-display font-bold text-lg text-white">${esc(mainValue ?? "—")}</span>
+        <span class="block text-[10px] text-slate-500">${esc(mainLabel)}${row.matches != null ? ` · ${esc(row.matches)} matches` : ""}</span>
+      </span>${extraHtml}</li>`;
+  }
+
+  function leadersHtml() {
+    if (leadersLoading && !leaders) {
+      return `<div class="grid lg:grid-cols-3 gap-3.5" aria-label="Loading league leaders">${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4"><div class="pp-skeleton h-4 w-36 rounded"></div><div class="pp-skeleton h-64 rounded-xl mt-3"></div></div>`).join("")}</div>`;
+    }
+    if (leadersError && !leaders) {
+      return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">Leaders unavailable</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">Top performers couldn't be loaded right now. Check your connection, then try again.</p><button type="button" data-leaders-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button></div>`;
+    }
+    if (!leaders) return "";
+    const board = (title, rows, renderRow) => `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(title)}">
+      <h3 class="font-display font-bold text-white tracking-wide mb-1">${esc(title)}</h3>
+      ${rows?.length ? `<ol class="list-none">${rows.map(renderRow).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">No data available for this season yet.</p>`}
+    </section>`;
+    return `<div class="grid lg:grid-cols-3 gap-3.5 items-start">
+      ${board("Top Scorers", leaders.scorers, (r) => leaderRow(r, r.value, "Goals"))}
+      ${board("Top Assists", leaders.assists, (r) => leaderRow(r, r.value, "Assists"))}
+      ${board("Discipline", leaders.discipline, (r) => leaderRow(r, r.yellow, "Yellow cards", r.red != null ? `<span class="shrink-0 text-[10px] font-display font-bold text-[#FF2E63] border border-[#FF2E63]/40 rounded px-1.5 py-0.5">${esc(r.red)} RED</span>` : ""))}
+    </div>`;
+  }
 
   function render() {
     if (!mounted) return;
@@ -125,7 +165,11 @@ export function mountStandings(root) {
       .concat(seasonOpts.filter((s) => s.year !== currentYear)
         .map((s) => `<option value="${esc(s.year)}" ${seasonYear === s.year ? "selected" : ""}>${esc(s.label)}</option>`)).join("");
 
+    const viewToggle = `<div class="flex gap-2 mb-3" role="tablist" aria-label="Standings view">
+      ${[["standings", "Standings"], ["leaders", "League Leaders"]].map(([k, label]) => `<button type="button" role="tab" data-view-tab="${k}" aria-pressed="${viewTab === k}" class="rounded-full px-4 py-1.5 text-sm font-display font-semibold border transition ${viewTab === k ? "bg-[rgba(0,240,255,0.12)] border-[#00F0FF]/50 text-white" : "border-white/12 text-slate-400 hover:text-white hover:border-white/35"}">${label}</button>`).join("")}
+    </div>`;
     const toolbar = `<div class="glass rounded-2xl p-3 sm:p-4 pp-enter">
+      ${viewToggle}
       <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose league">
         ${TOP5_LEAGUES.map((l) => `<button type="button" role="tab" data-league-tab="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(l.short)}</button>`).join("")}
         <span class="ml-auto flex items-center gap-2">
@@ -215,14 +259,15 @@ export function mountStandings(root) {
       <p class="text-sm text-slate-400 mt-3 leading-relaxed">${bracket.isKnockout ? `${tieCount} knockout tie(s) plotted above — two-legged ties show aggregate scores, winners highlighted in gold.` : "Knockout matchups will appear once the draw is confirmed."}</p>`}
     </section>` : "";
 
-    root.innerHTML = `<div class="space-y-3.5">${toolbar}${tablesHtml}
+    const bodyHtml = viewTab === "leaders" ? leadersHtml() : `${tablesHtml}
       <div class="grid ${titleHtml ? "lg:grid-cols-3" : "lg:grid-cols-2"} gap-3.5 items-start">
         <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide mb-1">Top 5 Attacks</h3><ol class="list-none">${attacksHtml}</ol></section>
         <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide mb-1">Best 5 Defenses</h3><ol class="list-none">${defensesHtml}</ol></section>
         ${titleHtml}
       </div>
-      ${bracketHtml}
-    </div>`;
+      ${bracketHtml}`;
+    root.innerHTML = `<div class="space-y-3.5">${toolbar}${bodyHtml}</div>`;
+    initPlayerAvatars(root);
     const sel = root.querySelector("#pp-season-select");
     if (sel) sel.value = seasonYear === null ? "" : String(seasonYear);
     if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
@@ -257,6 +302,25 @@ export function mountStandings(root) {
     } else {
       bracket = null;
     }
+    if (viewTab === "leaders" && data) await loadLeaders(bypass);
+  }
+
+  async function loadLeaders(bypass = false) {
+    const mySeqL = ++leadersSeq;
+    leadersLoading = true;
+    leadersError = false;
+    render();
+    try {
+      const res = await getLeagueLeaders(leagueSlug, seasonYear ?? data?.seasonYear, { bypassCache: bypass });
+      if (!mounted || mySeqL !== leadersSeq) return;
+      leaders = res;
+    } catch {
+      if (!mounted || mySeqL !== leadersSeq) return;
+      leadersError = true;
+    }
+    if (!mounted || mySeqL !== leadersSeq) return;
+    leadersLoading = false;
+    render();
   }
 
   function onRefresh() { load(true); }
@@ -266,13 +330,20 @@ export function mountStandings(root) {
   window.addEventListener("pp:favorite-changed", onFavorite);
 
   root.addEventListener("click", (e) => {
+    const viewToggle = e.target.closest("[data-view-tab]");
+    if (viewToggle) {
+      const t = viewToggle.dataset.viewTab;
+      if (t !== viewTab) { viewTab = t; if (t === "leaders") loadLeaders(false); else render(); }
+      return;
+    }
+    if (e.target.closest("[data-leaders-retry]")) { loadLeaders(true); return; }
     const tab = e.target.closest("[data-league-tab]");
     if (tab) {
       const slug = tab.dataset.leagueTab;
       if (slug === leagueSlug) return;
       leagueSlug = slug;
       seasonYear = null;
-      data = null; bracket = null; error = false;
+      data = null; bracket = null; leaders = null; error = false;
       setSelectedLeague(slug);
       load(false);
       return;
@@ -283,7 +354,7 @@ export function mountStandings(root) {
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-season-select") {
       seasonYear = e.target.value ? Number(e.target.value) : null;
-      data = null; bracket = null;
+      data = null; bracket = null; leaders = null;
       load(false);
     }
   }, { signal: abort.signal });
@@ -295,6 +366,8 @@ export function mountStandings(root) {
     mounted = false;
     abort.abort();
     seq += 1;
+    leadersSeq += 1;
+    teardownPlayerAvatars();
     window.removeEventListener("pp:refresh", onRefresh);
     window.removeEventListener("pp:favorite-changed", onFavorite);
   };

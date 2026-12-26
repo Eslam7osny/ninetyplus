@@ -4,7 +4,7 @@ import {
 } from "../api.js";
 import { getFavoriteClub, setFavoriteClub } from "../store.js";
 import { posGroup } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
+import { coachCardHtml, initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const GROUPS = [
   { key: 0, label: "Goalkeepers", short: "GK" },
@@ -92,10 +92,12 @@ export function mountClub(root, leagueSlug, teamId) {
         </span></li>`).join("");
       return `<div><h3 class="font-display font-bold text-white tracking-wide flex items-center gap-2">${esc(g.label)}<span class="text-[10px] font-display text-slate-500 border border-white/12 rounded-full px-1.5 py-px">${list.length}</span></h3><ol class="list-none mt-2">${rows}</ol></div>`;
     }).join("");
-    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Squad roster">
-      ${rosterData.coach ? `<p class="text-sm text-slate-400 pb-3 border-b border-white/[0.07] mb-4">Head Coach: <span class="text-white font-medium">${esc(rosterData.coach.name)}</span></p>` : ""}
-      <div class="grid md:grid-cols-2 gap-x-8 gap-y-6">${sections}</div>
-    </section>`;
+    return `<div class="space-y-3.5">
+      ${rosterData.coach ? coachCardHtml(rosterData.coach, teamIdentity().name || "") : ""}
+      <section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Squad roster">
+        <div class="grid md:grid-cols-2 gap-x-8 gap-y-6">${sections}</div>
+      </section>
+    </div>`;
   }
 
   function fixtureRow(m, badge) {

@@ -31,11 +31,24 @@ export function mountMatches(root) {
     const fav = getFavoriteClub();
     return !!fav && (String(m.home.id) === String(fav.id) || String(m.away.id) === String(fav.id));
   };
+  const STATUS_ORDER = { live: 0, upcoming: 1, finished: 2 };
+  const sortMatches = (list) => [...list].sort((a, b) => {
+    const byStatus = (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3);
+    if (byStatus !== 0) return byStatus;
+    const da = new Date(a.dateISO).getTime() || 0, db = new Date(b.dateISO).getTime() || 0;
+    return a.status === "finished" ? db - da : da - db; // upcoming: earliest first; finished: most recent first
+  });
   const visibleInGroup = (g) => {
     const list = g.data?.matches || [];
-    if (filter === "All") return list;
-    if (filter === "My Favorites") return list.filter((m) => isStarred(m.key) || isFavMatch(m));
-    return list.filter((m) => m.status === FILTER_KEY[filter]);
+    if (filter === "All") return sortMatches(list);
+    if (filter === "My Favorites") return sortMatches(list.filter((m) => isStarred(m.key) || isFavMatch(m)));
+    return sortMatches(list.filter((m) => m.status === FILTER_KEY[filter]));
+  };
+  const groupRank = (g) => {
+    const ms = g.data?.matches || [];
+    if (ms.some((m) => m.status === "live")) return 0;
+    if (ms.some((m) => m.status === "upcoming")) return 1;
+    return 2;
   };
   const filterCounts = () => ({
     All: allMatches().length,
@@ -150,7 +163,7 @@ export function mountMatches(root) {
         <button type="button" data-refresh class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
       </div>`;
     }
-    const blocks = groups.map((g) => {
+    const blocks = [...groups].sort((a, b) => groupRank(a) - groupRank(b)).map((g) => {
       const visible = visibleInGroup(g);
       const total = g.data?.matches?.length || 0;
       if (filter !== "All" && visible.length === 0) return "";

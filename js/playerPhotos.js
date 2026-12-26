@@ -2,7 +2,7 @@
 // in-flight dedupe, concurrency-limited fallback queue (max 4).
 // Order: cache -> ESPN CDN headshot -> TheSportsDB (key 123; the old "3" key
 // is permanently disabled per TheSportsDB) -> Wikipedia REST summary -> none.
-const CACHE_KEY = "pp_player_photos_v1";
+const CACHE_KEY = "pp_player_photos_v2"; // v2: fresh lookups via TheSportsDB key 123 (v1 negative entries orphaned)
 const URL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const NONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 4500;
@@ -39,12 +39,13 @@ function saveCache() {
   }
 }
 const normName = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-export function photoCacheKey(player) {
-  return player?.id ? `id:${player.id}` : `name:${normName(player?.name || "")}`;
+export function photoCacheKey(player, { isCoach = false } = {}) {
+  const base = player?.id ? `id:${player.id}` : `name:${normName(player?.name || "")}`;
+  return isCoach ? `coach:${base}` : base;
 }
 /** Synchronous cache peek: {state:'hit',url} | {state:'none'} | {state:'miss'} */
-export function getCachedPhotoSync(player) {
-  const entry = loadCache()[photoCacheKey(player)];
+export function getCachedPhotoSync(player, { isCoach = false } = {}) {
+  const entry = loadCache()[photoCacheKey(player, { isCoach })];
   if (!entry || typeof entry.ts !== "number") return { state: "miss" };
   const ttl = entry.v ? URL_TTL_MS : NONE_TTL_MS;
   if (Date.now() - entry.ts > ttl) return { state: "miss" };
@@ -125,7 +126,8 @@ async function fromTheSportsDB(fullName, teamName) {
 }
 
 const FOOTBALL_RE = /(football|soccer|goalkeeper|midfielder|forward|defender)/i; // substring: "footballer" must match
-async function fromWikipedia(fullName) {
+const COACH_RE = /(manager|coach|football|soccer)/i;
+async function fromWikipedia(fullName, { isCoach = false } = {}) {
   const title = encodeURIComponent(String(fullName || "").trim().replace(/\s+/g, "_"));
   if (!title) return { url: null, definitive: true };
   const headers = { "Api-User-Agent": "PitchPulse/1.0 (player photos; contact: dev@example.com)" };
@@ -133,7 +135,7 @@ async function fromWikipedia(fullName) {
   if (!json) { await sleep(350); json = await fetchJsonTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, headers); }
   if (!json) return { url: null, definitive: false };
   const hay = `${json.description || ""} ${String(json.extract || "").slice(0, 600)}`;
-  if (!FOOTBALL_RE.test(hay)) return { url: null, definitive: true };
+  if (!(isCoach ? COACH_RE : FOOTBALL_RE).test(hay)) return { url: null, definitive: true };
   const wanted = normName(fullName);
   const titleNorm = normName(json.title || "");
   const nameOk = titleNorm === wanted || wanted.split(" ").every((tok) => titleNorm.includes(tok));
@@ -148,17 +150,17 @@ const inFlight = new Map();
  * Resolve a player photo URL (or null). player: {id, name, headshot?}.
  * Uses cache -> ESPN CDN -> TheSportsDB -> Wikipedia -> negative cache.
  */
-export function resolvePlayerPhoto(player, teamName = "", { skipCdn = false } = {}) {
+export function resolvePlayerPhoto(player, teamName = "", { skipCdn = false, isCoach = false } = {}) {
   if (!player?.id && !player?.name) return Promise.resolve(null);
-  const key = photoCacheKey(player);
-  const cached = getCachedPhotoSync(player);
+  const key = photoCacheKey(player, { isCoach });
+  const cached = getCachedPhotoSync(player, { isCoach });
   if (cached.state === "hit") return Promise.resolve(cached.url);
   if (cached.state === "none") return Promise.resolve(null);
   const existing = inFlight.get(key);
   if (existing) return existing;
   const promise = (async () => {
     try {
-      if (!skipCdn) {
+      if (!skipCdn && !isCoach) { // coach/manager photos never come from the player CDN
         const espnUrl = typeof player.headshot === "string" && player.headshot
           ? player.headshot
           : player.id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${player.id}.png` : "";
@@ -169,7 +171,7 @@ export function resolvePlayerPhoto(player, teamName = "", { skipCdn = false } = 
       }
       const tsdbRes = await runLimited(() => fromTheSportsDB(player.name, teamName));
       if (tsdbRes?.url) { cacheSet(key, tsdbRes.url); return tsdbRes.url; }
-      const wikiRes = await runLimited(() => fromWikipedia(player.name));
+      const wikiRes = await runLimited(() => fromWikipedia(player.name, { isCoach }));
       if (wikiRes?.url) { cacheSet(key, wikiRes.url); return wikiRes.url; }
       // Negative-cache ONLY on definitive answers from both sources — a
       // transient CORS/429 failure must not poison this player for 7 days.

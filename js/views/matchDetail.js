@@ -3,6 +3,7 @@ import {
 } from "../api.js";
 import { isStarred, toggleStar } from "../store.js";
 import { createPitch } from "../components/svgPitch.js";
+import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 
 const STAT_DEFS = [
   { key: "possessionPct", label: "Possession", suffix: "%", decimals: 1 },
@@ -135,12 +136,14 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   function lineupColumn(team, lineup, side) {
     const accent = side === "home" ? "#00F0FF" : "#EC4899";
     const playerRow = (p, isBench) => `
-      <li class="flex items-center gap-2.5 py-1.5 border-b border-white/[0.04] last:border-b-0 ${isBench ? "opacity-75" : ""}">
-        <span class="w-7 h-7 shrink-0 grid place-items-center rounded-full font-display text-[11px] font-bold text-[#04121A]" style="background:${accent}">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : (p.posAbbr || "–"))}</span>
-        ${p.id ? `<a href="#player/${esc(leagueSlug)}/${esc(team.id)}/${esc(p.id)}" class="text-sm ${isBench ? "text-slate-300" : "text-white"} hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>` : `<span class="text-sm text-white truncate">${esc(p.name)}</span>`}
-        ${p.subbedOut ? `<span class="ml-auto text-[9px] font-display font-bold text-[#FF2E63] border border-[#FF2E63]/40 rounded px-1 py-px shrink-0">OFF</span>` : ""}
-        ${p.subbedIn && isBench ? `<span class="ml-auto text-[9px] font-display font-bold text-[#10B981] border border-[#10B981]/40 rounded px-1 py-px shrink-0">ON</span>` : ""}
-        ${p.posAbbr || p.position ? `<span class="${(p.subbedOut || (p.subbedIn && isBench)) ? "" : "ml-auto"} text-[10px] font-display text-slate-500 shrink-0">${esc(p.posAbbr || p.position)}</span>` : ""}
+      <li>
+        <a href="#player/${esc(leagueSlug)}/${esc(team.id)}/${esc(p.id)}" class="flex items-center gap-2.5 py-1.5 px-1.5 -mx-1.5 rounded-lg border-b border-white/[0.04] last:border-b-0 cursor-pointer hover:bg-white/[0.05] transition ${isBench ? "opacity-75" : ""}" aria-label="${esc(p.name)} profile">
+          ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: team.name || "" })}
+          <span class="text-sm ${isBench ? "text-slate-300" : "text-white"} truncate">${esc(p.name)}</span>
+          ${p.subbedOut ? `<span class="ml-auto text-[9px] font-display font-bold text-[#FF2E63] border border-[#FF2E63]/40 rounded px-1 py-px shrink-0">OFF</span>` : ""}
+          ${p.subbedIn && isBench ? `<span class="ml-auto text-[9px] font-display font-bold text-[#10B981] border border-[#10B981]/40 rounded px-1 py-px shrink-0">ON</span>` : ""}
+          ${p.posAbbr || p.position ? `<span class="${(p.subbedOut || (p.subbedIn && isBench)) ? "" : "ml-auto"} text-[10px] font-display text-slate-500 shrink-0">${esc(p.posAbbr || p.position)}</span>` : ""}
+        </a>
       </li>`;
     const starters = lineup?.starters || [];
     const bench = lineup?.bench || [];
@@ -299,12 +302,18 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         formation: summary.homeLineup.formation,
         events: summary.events,
         stats: summary.stats,
+        leagueSlug,
+        homeTeamId: summary.home.id,
+        awayTeamId: summary.away.id,
+        homeTeamName: summary.home.name,
+        awayTeamName: summary.away.name,
         homeName: summary.home.shortName || summary.home.name,
         awayName: summary.away.shortName || summary.away.name,
         homeFormation: summary.homeLineup.formation,
         awayFormation: summary.awayLineup.formation,
       });
     }
+    initPlayerAvatars(root);
   }
 
   function syncPulse() {

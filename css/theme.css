@@ -90,6 +90,8 @@ input[type="date"] { color-scheme: dark; }
 .pp-bar-home { background: linear-gradient(90deg, #0077FF, #00F0FF); box-shadow: 0 0 10px rgba(0,240,255,.55); }
 .pp-bar-away { background: linear-gradient(90deg, #EC4899, #8B5CF6); box-shadow: 0 0 12px rgba(236,72,153,.55); }
 .pp-pitch-svg text { font-family: "Chakra Petch", "Space Grotesk", sans-serif; }
+.pp-pitch-link { cursor: pointer; }
+.pp-pitch-link:hover .pp-node-ring { stroke: #FFFFFF; stroke-width: 2.4; }
 .pp-champion-badge {
   background: linear-gradient(92deg, #FFE9A8, #FFC53D 55%, #E8A317);
   border: 1px solid rgba(255,220,120,0.9);

@@ -1,4 +1,5 @@
 import { esc } from "../api.js";
+import { getCachedPhotoSync, resolvePlayerPhoto } from "../playerPhotos.js";
 
 // Interactive SVG pitch: Tactical Lineup / Heatmap / Shot Map.
 // Coordinates: event fieldPositionX/Y are 0-100 in the shooting team's
@@ -62,18 +63,58 @@ function groupedStarters(starters) {
   return lines.filter((g) => g.length);
 }
 
-function playerMarker(x, y, p, side) {
+function playerMarker(x, y, p, side, href, teamName) {
   const grad = side === "home" ? "url(#ppHomeGrad)" : "url(#ppAwayGrad)";
   const label = p.jersey !== "" && p.jersey != null ? String(p.jersey) : (p.posAbbr || "?");
-  return `<g>
-    <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</title>
-    <circle cx="${x}" cy="${y}" r="16" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
+  const clipId = `ppClip-${side}-${p.id || "x"}`;
+  const cached = getCachedPhotoSync(p);
+  const cachedUrl = cached.state === "hit" ? cached.url : "";
+  const hasJersey = p.jersey !== "" && p.jersey != null;
+  const inner = `<g class="pp-pitch-node" data-pitch-player data-player-id="${esc(p.id || "")}" data-player-name="${esc(p.name || "")}" data-team-name="${esc(teamName || "")}" data-px="${x}" data-py="${y}" data-clip="${clipId}">
+    <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}</title>
+    <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="16"/></clipPath>
+    <circle class="pp-node-ring" cx="${x}" cy="${y}" r="16" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
     <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#04121A">${esc(label)}</text>
+    ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - 16}" y="${y - 16}" width="32" height="32" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" onload="this.style.opacity=1" onerror="this.remove()"/>` : ""}
+    ${hasJersey ? `<g class="pp-jersey-pill"><rect x="${x + 6}" y="${y + 8}" width="16" height="11" rx="4" fill="#0E1320" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + 14}" y="${y + 16.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
     <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="rgba(230,234,242,0.92)">${esc(p.shortName || p.name)}</text>
   </g>`;
+  return href ? `<a href="${esc(href)}" class="pp-pitch-link">${inner}</a>` : inner;
 }
 
-function tacticalSide(lineup, side) {
+/** Hydrate pitch player photos: resolve (cached/queue-limited) and layer <image> into each node. */
+export function initPitchPhotos(container) {
+  if (!container) return;
+  const SVGNS = "http://www.w3.org/2000/svg";
+  container.querySelectorAll("[data-pitch-player]").forEach((g) => {
+    if (g.dataset.bound) return;
+    g.dataset.bound = "1";
+    const who = { id: g.dataset.playerId, name: g.dataset.playerName };
+    const cached = getCachedPhotoSync(who);
+    if (cached.state === "none") return;
+    const insert = (url) => {
+      if (!url || g.querySelector("image.pp-pitch-photo")) return;
+      const x = Number(g.dataset.px), y = Number(g.dataset.py);
+      const img = document.createElementNS(SVGNS, "image");
+      img.setAttribute("href", url);
+      img.setAttribute("x", x - 16); img.setAttribute("y", y - 16);
+      img.setAttribute("width", "32"); img.setAttribute("height", "32");
+      img.setAttribute("clip-path", `url(#${g.dataset.clip})`);
+      img.setAttribute("preserveAspectRatio", "xMidYMid slice");
+      img.setAttribute("class", "pp-pitch-photo");
+      img.setAttribute("referrerpolicy", "no-referrer");
+      img.style.opacity = "0"; img.style.transition = "opacity .5s";
+      img.addEventListener("load", () => requestAnimationFrame(() => { img.style.opacity = "1"; }));
+      img.addEventListener("error", () => img.remove());
+      const pill = g.querySelector(".pp-jersey-pill");
+      if (pill) g.insertBefore(img, pill); else g.appendChild(img);
+    };
+    if (cached.state === "hit") { insert(cached.url); return; }
+    resolvePlayerPhoto(who, g.dataset.teamName || "").then((url) => { if (url && g.isConnected) insert(url); }).catch(() => {});
+  });
+}
+
+function tacticalSide(lineup, side, linkFor = null, teamName = "") {
   const starters = lineup?.starters || [];
   if (!starters.length) return "";
   const nonEmpty = groupedStarters(starters);
@@ -87,7 +128,7 @@ function tacticalSide(lineup, side) {
     players.forEach((p, pi) => {
       const yRange = PHEI - 96;
       const y = PY + 48 + (players.length === 1 ? yRange / 2 : (pi / (players.length - 1)) * yRange);
-      svg += playerMarker(x, y, p, side);
+      svg += playerMarker(x, y, p, side, linkFor ? linkFor(p) : null, teamName);
     });
   });
   return svg;
@@ -145,7 +186,9 @@ function pitchSvg(data, mode) {
   let body = "";
   if (mode === "heatmap") body = heatmapSvg(data);
   else if (mode === "shots") body = shotMapSvg(data);
-  else body = pitchLines() + tacticalSide(data.homeLineup, "home") + tacticalSide(data.awayLineup, "away");
+  else body = pitchLines()
+    + tacticalSide(data.homeLineup, "home", (p) => (data.leagueSlug && data.homeTeamId ? `#player/${data.leagueSlug}/${data.homeTeamId}/${p.id}` : null), data.homeTeamName || data.homeName || "")
+    + tacticalSide(data.awayLineup, "away", (p) => (data.leagueSlug && data.awayTeamId ? `#player/${data.leagueSlug}/${data.awayTeamId}/${p.id}` : null), data.awayTeamName || data.awayName || "");
   return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="Interactive football pitch, ${esc(mode)} view">${defs}${body}</svg>`;
 }
 
@@ -201,6 +244,7 @@ export function createPitch(container, data) {
         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#EC4899"></span>${esc(data.awayName || "Away")}${data.awayFormation ? ` · ${esc(data.awayFormation)}` : ""}</span>
       </div>
       ${notice ? `<p class="mt-3 text-sm text-amber-200/90 bg-amber-300/[0.06] border border-amber-300/25 rounded-xl px-3.5 py-2.5 leading-relaxed">${esc(notice)}</p>` : ""}`;
+    if (mode === "tactical") initPitchPhotos(container);
   }
   function onClick(e) {
     const btn = e.target.closest("[data-pitch-mode]");

@@ -1,18 +1,18 @@
 import {
-  esc, formatDateLabel, formatLocalTime, getNextTeamMatches, getStandings, getTeamRoster, leagueBySlug, localYYYYMMDDOfISO,
+  esc, formatDateLabel, formatLocalTime, getNextTeamMatches, getPlayerGameLog, getPlayerOverview, getPlayerSeasonStats,
+  getStandings, getTeamRoster, leagueBySlug, localYYYYMMDDOfISO,
 } from "../api.js";
 import { openCyberCard } from "../components/cyberCard.js";
 import { posGroup, zonePitchSvg } from "../components/svgPitch.js";
 import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
 const RADAR_DEFS = [
-  { key: "appearances", label: "Appearances" },
+  { key: "appearances", label: "Apps" },
   { key: "totalGoals", label: "Goals" },
   { key: "goalAssists", label: "Assists" },
   { key: "totalShots", label: "Shots" },
   { key: "shotsOnTarget", label: "On Target" },
-  { key: "saves", label: "Saves" },
-  { key: "foulsSuffered", label: "Fouls Won" },
+  { key: "yellowCards", label: "Yellow Cards" },
 ];
 const fmtVal = (v) => (v === null || v === undefined ? "—" : String(v));
 
@@ -24,6 +24,11 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
   let standingEntry = null;
   let nextMatch = null;
   let compareId = null;
+  let careerTotals = null;
+  let careerRows = [];
+  let gameLogRows = [];
+  let latestSeasonYear = null;
+  const coreStatsByPlayer = {}; // playerId -> core season stat map (radar source)
   let loading = true;
   let notFound = false;
   let mounted = true;
@@ -92,11 +97,15 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     </section>`;
   }
 
+  function statVal(p, key) {
+    const core = coreStatsByPlayer[String(p?.id)];
+    if (core && core[key] !== null && core[key] !== undefined) return core[key];
+    return p?.stats?.[key]?.value ?? null;
+  }
   function radarAxes(a, b) {
     const axes = [];
     for (const def of RADAR_DEFS) {
-      const av = a?.stats?.[def.key]?.value;
-      const bv = b?.stats?.[def.key]?.value;
+      const av = statVal(a, def.key), bv = statVal(b, def.key);
       if (av === null || av === undefined || bv === null || bv === undefined) continue;
       axes.push({ ...def, av, bv });
     }
@@ -129,6 +138,63 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       </div>
       <div id="pp-radar-body">${body}</div>
     </section>`;
+  }
+
+  function careerKpiHtml() {
+    if (!careerTotals) return "";
+    const items = [
+      ["Appearances", careerTotals.apps],
+      ["Goals", careerTotals.goals],
+      ["Assists", careerTotals.assists],
+      ["Yellow Cards", careerTotals.yellow],
+      ["Red Cards", careerTotals.red],
+    ].filter(([, v]) => v !== null && v !== undefined);
+    if (!items.length) return "";
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Career totals">
+      <h3 class="font-display font-bold text-white tracking-wide mb-3">Career Totals</h3>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        ${items.map(([label, v]) => `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-3 text-center"><p class="font-display font-bold text-2xl text-white">${esc(v)}</p><p class="text-[10px] font-display uppercase tracking-wider text-slate-500 mt-1">${esc(label)}</p></div>`).join("")}
+      </div>
+    </section>`;
+  }
+
+  function matrixHtml() {
+    if (!careerRows.length) return "";
+    const rows = careerRows.map((r) => `<tr class="border-b border-white/[0.05] last:border-b-0 hover:bg-white/[0.03]">
+      <td class="py-2.5 px-3 font-display font-semibold text-white whitespace-nowrap">${esc(r.season)}</td>
+      <td class="py-2.5 px-3 text-slate-200">${esc(r.club)}</td>
+      <td class="py-2.5 px-3 text-slate-400">${esc(r.competition)}</td>
+      ${[r.apps, r.goals, r.assists, r.yellow, r.red].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === null ? "text-slate-600" : "text-slate-100"}">${v ?? "—"}</td>`).join("")}
+    </tr>`).join("");
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Season by season">
+      <h3 class="font-display font-bold text-white tracking-wide mb-2">Season by Season</h3>
+      <div class="overflow-x-auto pp-scroll"><table class="w-full min-w-[560px] text-sm">
+        <thead><tr class="border-b border-white/[0.08] text-[11px] uppercase tracking-wider text-slate-500 font-display">
+          <th class="text-left py-2 px-3 font-medium">Season</th><th class="text-left py-2 px-3 font-medium">Club</th><th class="text-left py-2 px-3 font-medium">Competition</th>
+          ${["Apps", "Goals", "Assists", "YC", "RC"].map((h) => `<th class="text-right py-2 px-3 font-medium">${h}</th>`).join("")}
+        </tr></thead><tbody>${rows}</tbody>
+      </table></div>
+    </section>`;
+  }
+
+  function gameLogHtml() {
+    const card = (inner) => `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" aria-label="Recent match log"><h3 class="font-display font-bold text-white tracking-wide mb-3">Recent Match Log</h3>${inner}</section>`;
+    if (!gameLogRows.length) return card(`<p class="text-sm text-slate-400">No recent match log is available for this player yet.</p>`);
+    const chip = (label, v, cls) => (v !== null && v !== undefined && v !== 0)
+      ? `<span class="text-[10px] font-display font-bold rounded px-1.5 py-0.5 border ${cls}">${esc(label)} ${esc(v)}</span>` : "";
+    const rows = gameLogRows.slice(0, 10).map((g) => {
+      const mins = g.stats.minutes ?? g.stats.minutesPlayed ?? null;
+      return `<li class="flex items-center gap-2.5 py-2 border-b border-white/[0.05] last:border-b-0">
+        <span class="text-[11px] font-display text-slate-500 w-[74px] shrink-0">${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))}</span>
+        <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 truncate">${esc(g.atVs === "@" ? "at" : "vs")} ${esc(g.opponent.name)}</span><span class="block text-[11px] text-slate-500">${esc(g.score)}${g.leagueName ? ` · ${esc(g.leagueName)}` : ""}</span></span>
+        <span class="text-[11px] font-display text-slate-400 shrink-0">${mins != null ? `${esc(mins)}'` : "—"}</span>
+        ${chip("G", g.stats.totalGoals, "text-[#10B981] border-[#10B981]/40")}
+        ${chip("A", g.stats.goalAssists, "text-[#00F0FF] border-[#00F0FF]/40")}
+        ${chip("YC", g.stats.yellowCards, "text-amber-300 border-amber-300/40")}
+        ${chip("RC", g.stats.redCards, "text-[#FF2E63] border-[#FF2E63]/40")}
+      </li>`;
+    }).join("");
+    return card(`<ol class="list-none">${rows}</ol>`);
   }
 
   function buildChart() {
@@ -197,9 +263,14 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
           ${zonePitchSvg(Math.min(3, Math.max(0, posGroup(player))))}
         </section>
       </div>
+      ${careerKpiHtml()}
       <div class="grid lg:grid-cols-5 gap-3.5 items-start">
+        <div class="lg:col-span-3">${matrixHtml()}</div>
         <div class="lg:col-span-2">${clubContextHtml()}</div>
+      </div>
+      <div class="grid lg:grid-cols-5 gap-3.5 items-start">
         <div class="lg:col-span-3" id="pp-radar-wrap">${radarHtml()}</div>
+        <div class="lg:col-span-2">${gameLogHtml()}</div>
       </div>
     </div>`;
     buildChart();
@@ -239,6 +310,73 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       }
     }
     nextMatch = rNext.status === "fulfilled" ? (rNext.value?.[0] || null) : null;
+
+    // Career totals, season matrix, game log, and core season stats for the radar.
+    careerTotals = null;
+    careerRows = [];
+    gameLogRows = [];
+    if (player) {
+      const [rOverview, rLog] = await Promise.allSettled([
+        getPlayerOverview(leagueSlug, playerId, { bypassCache: bypass }),
+        getPlayerGameLog(leagueSlug, playerId, { bypassCache: bypass }),
+      ]);
+      if (!mounted || mySeq !== seq) return;
+      gameLogRows = rLog.status === "fulfilled" ? rLog.value : [];
+      if (rOverview.status === "fulfilled") {
+        const ov = rOverview.value;
+        const byComboCount = new Map();
+        for (const s of ov.splits) {
+          const y = parseInt(String(s.displayName || "").slice(0, 4), 10);
+          if (!Number.isNaN(y) && s.leagueSlug) byComboCount.set(`${y}|${s.leagueSlug}`, (byComboCount.get(`${y}|${s.leagueSlug}`) || 0) + 1);
+        }
+        const combos = [...byComboCount.keys()]
+          .map((k) => { const [y, slug] = k.split("|"); return { year: Number(y), slug, key: k }; })
+          .sort((a, b) => b.year - a.year).slice(0, 10);
+        latestSeasonYear = combos[0]?.year || null;
+        const coreResults = await Promise.allSettled(combos.map((c) => getPlayerSeasonStats(c.slug, playerId, c.year, { bypassCache: bypass })));
+        if (!mounted || mySeq !== seq) return;
+        const appsByCombo = {};
+        combos.forEach((c, i) => {
+          const r = coreResults[i];
+          if (r.status === "fulfilled" && r.value) {
+            appsByCombo[c.key] = r.value.appearances ?? null;
+            if (i === 0) coreStatsByPlayer[String(playerId)] = r.value;
+          }
+        });
+        const sumSplit = (key) => ov.splits.reduce((acc, s) => (s.stats[key] == null ? acc : acc + s.stats[key]), null);
+        const appsFromCore = Object.values(appsByCombo).filter((v) => v !== null);
+        careerTotals = {
+          apps: appsFromCore.length ? appsFromCore.reduce((a, b) => a + b, 0) : sumSplit("starts"),
+          goals: sumSplit("totalGoals"),
+          assists: sumSplit("goalAssists"),
+          yellow: sumSplit("yellowCards"),
+          red: sumSplit("redCards"),
+        };
+        careerRows = [...ov.splits]
+          .sort((a, b) => String(b.displayName).localeCompare(String(a.displayName)))
+          .map((s) => {
+            const year = parseInt(String(s.displayName || "").slice(0, 4), 10);
+            const comboKey = `${year}|${s.leagueSlug}`;
+            const seasonMatch = String(s.displayName || "").match(/^(\d{4}-\d{2})/);
+            return {
+              season: seasonMatch ? seasonMatch[1] : (s.displayName || ""),
+              club: ov.teamsById[String(s.teamId)] || (s.teamSlug ? s.teamSlug.replace(/-/g, " ") : ""),
+              competition: ov.leaguesById[String(s.leagueId)] || String(s.displayName || "").replace(/^\d{4}-\d{2}\s*/, ""),
+              apps: byComboCount.get(comboKey) === 1 ? (appsByCombo[comboKey] ?? null) : null,
+              goals: s.stats.totalGoals ?? null,
+              assists: s.stats.goalAssists ?? null,
+              yellow: s.stats.yellowCards ?? null,
+              red: s.stats.redCards ?? null,
+            };
+          });
+        // Prime the radar comparison with the teammate's core season stats too.
+        if (compareId && latestSeasonYear && !coreStatsByPlayer[String(compareId)]) {
+          const cs = await getPlayerSeasonStats(leagueSlug, compareId, latestSeasonYear, { bypassCache: bypass }).catch(() => null);
+          if (!mounted || mySeq !== seq) return;
+          if (cs) coreStatsByPlayer[String(compareId)] = cs;
+        }
+      }
+    }
     loading = false;
     render();
   }
@@ -254,13 +392,22 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       });
     }
   }
-  function onRootChange(e) {
+  async function onRootChange(e) {
     if (e.target.id === "pp-radar-select") {
       compareId = e.target.value;
-      const wrap = root.querySelector("#pp-radar-wrap");
-      destroyChart();
-      if (wrap) wrap.innerHTML = radarHtml();
-      buildChart();
+      const rebuild = () => {
+        const wrap = root.querySelector("#pp-radar-wrap");
+        destroyChart();
+        if (wrap) wrap.innerHTML = radarHtml();
+        buildChart();
+      };
+      rebuild();
+      if (compareId && latestSeasonYear && !coreStatsByPlayer[String(compareId)]) {
+        const cs = await getPlayerSeasonStats(leagueSlug, compareId, latestSeasonYear).catch(() => null);
+        if (!mounted) return;
+        if (cs) coreStatsByPlayer[String(compareId)] = cs;
+        rebuild();
+      }
     }
   }
   const abort = new AbortController();

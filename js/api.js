@@ -328,6 +328,88 @@ export function getPlayerHeadshotUrl(athlete) {
   return "";
 }
 
+// ---------- Current head coach via Wikidata (ESPN coach lists are stale) ----------
+const COACH_CACHE_KEY = "pp_club_coaches_v1";
+const COACH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const WD_HEADERS = { "Api-User-Agent": "PitchPulse/1.0 (head coach lookup; contact: dev@example.com)" };
+async function wdFetchJson(params) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const url = `https://www.wikidata.org/w/api.php?${new URLSearchParams({ format: "json", origin: "*", ...params })}`;
+    const res = await fetch(url, { headers: WD_HEADERS, signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function loadCoachCache() {
+  try {
+    const raw = localStorage.getItem(COACH_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return {}; }
+}
+function saveCoachCache(cache) {
+  try { localStorage.setItem(COACH_CACHE_KEY, JSON.stringify(cache)); } catch { /* quota/unavailable */ }
+}
+/**
+ * Current head coach for a club from Wikidata property P286 (head coach):
+ * preferred rank wins, else the entry with no end-time (P582) qualifier.
+ * Cached in localStorage for 7 days (including definitive negatives).
+ * Returns { id, name, nationality, photo } or null.
+ */
+export async function getCurrentCoach(clubName) {
+  const name = String(clubName || "").trim();
+  if (!name) return null;
+  const cacheKey = name.toLowerCase();
+  const cache = loadCoachCache();
+  const hit = cache[cacheKey];
+  if (hit && typeof hit.ts === "number" && Date.now() - hit.ts < COACH_CACHE_TTL_MS) return hit.coach || null;
+
+  const finish = (coach, definitive) => {
+    if (definitive) { cache[cacheKey] = { coach, ts: Date.now() }; saveCoachCache(cache); }
+    return coach;
+  };
+  const search = await wdFetchJson({ action: "wbsearchentities", search: name, language: "en", type: "item" });
+  const candidates = (search?.search || []).slice(0, 3).map((s) => s.id).filter(Boolean);
+  if (!candidates.length) return finish(null, true);
+  const batch = await wdFetchJson({ action: "wbgetentities", ids: candidates.join("|"), props: "claims", languages: "en" });
+  if (!batch?.entities) return finish(null, false);
+  let clubEntity = null;
+  for (const id of candidates) {
+    const ent = batch.entities[id];
+    if (ent?.claims?.P286?.length) { clubEntity = ent; break; }
+  }
+  if (!clubEntity) return finish(null, true);
+  const statements = clubEntity.claims.P286;
+  const pick = statements.find((v) => v.rank === "preferred")
+    || statements.find((v) => !v.qualifiers?.P582)
+    || statements.at(-1);
+  const coachId = pick?.mainsnak?.datavalue?.value?.id;
+  if (!coachId) return finish(null, true);
+  const coachEnt = (await wdFetchJson({ action: "wbgetentities", ids: coachId, props: "claims|labels", languages: "en" }))?.entities?.[coachId];
+  if (!coachEnt) return finish(null, false);
+  const label = coachEnt.labels?.en?.value || "";
+  if (!label) return finish(null, true);
+  const photoFile = coachEnt.claims?.P18?.[0]?.mainsnak?.datavalue?.value || "";
+  const citId = coachEnt.claims?.P27?.[0]?.mainsnak?.datavalue?.value?.id || "";
+  let nationality = "";
+  if (citId) {
+    const citEnt = (await wdFetchJson({ action: "wbgetentities", ids: citId, props: "labels", languages: "en" }))?.entities?.[citId];
+    nationality = citEnt?.labels?.en?.value || "";
+  }
+  return finish({
+    id: coachId,
+    name: label,
+    nationality,
+    photo: photoFile ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(photoFile)}?width=400` : "",
+  }, true);
+}
+
 /** Rich roster for Club Hub: team, coach (when published), full squad. */
 export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) {
   const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/teams/${teamId}/roster`;
@@ -366,10 +448,13 @@ export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) 
     if (Array.isArray(item?.items)) item.items.forEach(push);
     else push(item);
   }
-  const coachRaw = Array.isArray(json?.coach) ? json.coach[0] : json?.coach;
-  const coach = coachRaw ? { name: `${coachRaw.firstName || ""} ${coachRaw.lastName || ""}`.trim() || coachRaw.displayName || coachRaw.name || "" } : null;
+  // ESPN's coach array is a stale historical list (verified: ends at long-departed
+  // managers with no active/current flag), so the displayed head coach comes from
+  // Wikidata P286 via getCurrentCoach instead. No coach card if that lookup fails.
+  const team = json?.team ? normTeam({ team: json.team }) : null;
+  const coach = await getCurrentCoach(team?.name || json?.team?.displayName || "").catch(() => null);
   return {
-    team: json?.team ? normTeam({ team: json.team }) : null,
+    team,
     coach: coach?.name ? coach : null,
     players: flat.filter((p) => p.id && p.name),
   };
@@ -750,6 +835,159 @@ export function getCachedRosterPlayers() {
     }
   } catch { /* storage unavailable */ }
   return out;
+}
+
+// ---------- League leaders + player career stats (Web/Core APIs) ----------
+const WEB_BASE = "https://site.web.api.espn.com";
+const CORE_BASE = "https://sports.core.api.espn.com";
+function flattenStatsCategories(categories) {
+  const out = {};
+  for (const cat of categories || []) for (const s of cat?.stats || []) if (s?.name) out[s.name] = statNum(s);
+  return out;
+}
+function normCoreTeam(t, leagueSlug) {
+  const league = leagueBySlug(leagueSlug);
+  return {
+    id: String(t?.id || ""),
+    name: t?.displayName || t?.name || t?.location || "Unknown",
+    shortName: t?.shortDisplayName || t?.name || "",
+    abbr: t?.abbreviation || "",
+    logo: t?.logos?.find((l) => l.rel?.includes("dark"))?.href || t?.logos?.[0]?.href || (t?.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
+    leagueSlug,
+    leagueName: league.name,
+  };
+}
+function normCoreAthlete(a, leagueSlug) {
+  return {
+    id: String(a?.id || ""),
+    name: a?.displayName || a?.fullName || "",
+    shortName: a?.shortName || a?.shortDisplayName || a?.displayName || "",
+    jersey: a?.jersey ?? "",
+    leagueSlug,
+  };
+}
+const parseMatchesPlayed = (displayValue) => {
+  const m = String(displayValue || "").match(/Matches:\s*(\d+)/i);
+  return m ? Number(m[1]) : null;
+};
+/**
+ * League leaders from the Core API for a season (types/1 = regular season).
+ * Returns { seasonYear, scorers, assists, discipline } — top 10 each, with
+ * resolved player/team identities. All requests go through the 5-min cache.
+ */
+export async function getLeagueLeaders(leagueSlug, seasonYear, bypassCacheOrOpts = {}) {
+  const opts = toOpts(bypassCacheOrOpts);
+  const year = Number(seasonYear) || null;
+  if (!year) return { seasonYear: null, scorers: [], assists: [], discipline: [] };
+  const json = await fetchJson(`${CORE_BASE}/v2/sports/soccer/leagues/${leagueSlug}/seasons/${year}/types/1/leaders?limit=50`, opts);
+  const cats = {};
+  for (const c of json?.categories || []) cats[c.name] = c.leaders || [];
+  const goalList = cats.goalsLeaders || cats.goals || [];
+  const assistList = cats.assistsLeaders || cats.assists || [];
+  const yellowList = cats.yellowCards || [];
+  // Resolve athlete/team refs (deduped, cached by fetchJson per URL).
+  const refCache = new Map();
+  const resolveRef = async (ref) => {
+    const url = String(ref || "").replace(/^http:/, "https:");
+    if (!url) return null;
+    if (!refCache.has(url)) refCache.set(url, fetchJson(url, opts).catch(() => null));
+    return refCache.get(url);
+  };
+  const buildRow = async (entry) => {
+    const [ath, team] = await Promise.all([resolveRef(entry?.athlete?.$ref), resolveRef(entry?.team?.$ref)]);
+    return {
+      player: ath ? normCoreAthlete(ath, leagueSlug) : { id: "", name: "Unknown", shortName: "", jersey: "", leagueSlug },
+      team: team ? normCoreTeam(team, leagueSlug) : { id: "", name: "", shortName: "", abbr: "", logo: "", leagueSlug, leagueName: "" },
+      matches: parseMatchesPlayed(entry?.displayValue),
+      value: statNum({ value: entry?.value }),
+    };
+  };
+  const buildBoard = async (list) => {
+    const top = (list || []).slice(0, 10);
+    const rows = await Promise.all(top.map(buildRow));
+    return rows.map((r, i) => ({ rank: i + 1, ...r }));
+  };
+  const [scorers, assists, disciplineRaw] = await Promise.all([
+    buildBoard(goalList),
+    buildBoard(assistList),
+    buildBoard(yellowList),
+  ]);
+  // Discipline: enrich top-10 with red cards from each player's season statistics.
+  const discipline = await Promise.all(disciplineRaw.map(async (row, i) => {
+    const entry = yellowList[i];
+    let red = null;
+    const url = String(entry?.statistics?.$ref || "").replace(/^http:/, "https:");
+    if (url) {
+      const sj = await fetchJson(url, opts).catch(() => null);
+      const splits = sj?.splits;
+      const stats = flattenStatsCategories((Array.isArray(splits) ? splits[0] : splits)?.categories);
+      red = stats.redCards ?? null;
+    }
+    return { ...row, yellow: row.value, red };
+  }));
+  return { seasonYear: year, scorers, assists, discipline };
+}
+
+/** Web overview: per-split stat lines (season × team × competition) aligned to names[]. */
+export async function getPlayerOverview(leagueSlug, athleteId, bypassCacheOrOpts = {}) {
+  const json = await fetchJson(`${WEB_BASE}/apis/common/v3/sports/soccer/${leagueSlug}/athletes/${athleteId}/overview`, toOpts(bypassCacheOrOpts));
+  const stats = json?.statistics || {};
+  const names = stats.names || [];
+  const teamsById = {};
+  const leaguesById = {};
+  for (const f of stats.filters || []) {
+    if (f.name === "team") for (const o of f.options || []) teamsById[String(o.value)] = o.displayValue || "";
+    if (f.name === "league") for (const o of f.options || []) leaguesById[String(o.value)] = o.displayValue || o.shortDisplayValue || "";
+  }
+  // Team-filter menus also carry league id -> display mappings.
+  for (const f of stats.filters || []) {
+    for (const o of f.options || []) for (const lo of o.menu?.league?.options || []) leaguesById[String(lo.value)] = lo.displayValue || lo.shortDisplayValue || "";
+  }
+  const splits = (stats.splits || []).map((s) => {
+    const map = {};
+    (s.stats || []).forEach((v, i) => { if (names[i]) map[names[i]] = statNum({ value: v }); });
+    return { displayName: s.displayName || "", teamId: String(s.teamId || ""), leagueSlug: s.leagueSlug || "", leagueId: String(s.leagueId || ""), stats: map };
+  });
+  return { names, splits, teamsById, leaguesById };
+}
+
+/** Core per-season athlete statistics (types/1) flattened to a stat map. */
+export async function getPlayerSeasonStats(leagueSlug, athleteId, seasonYear, bypassCacheOrOpts = {}) {
+  const year = Number(seasonYear);
+  if (!year) return {};
+  const json = await fetchJson(`${CORE_BASE}/v2/sports/soccer/leagues/${leagueSlug}/seasons/${year}/types/1/athletes/${athleteId}/statistics/0`, toOpts(bypassCacheOrOpts));
+  const splits = json?.splits;
+  const first = Array.isArray(splits) ? splits[0] : splits;
+  return flattenStatsCategories(first?.categories);
+}
+
+/** Web gamelog: latest season's matches with per-game stats, newest first. */
+export async function getPlayerGameLog(leagueSlug, athleteId, bypassCacheOrOpts = {}) {
+  const json = await fetchJson(`${WEB_BASE}/apis/common/v3/sports/soccer/${leagueSlug}/athletes/${athleteId}/gamelog`, toOpts(bypassCacheOrOpts));
+  const names = json?.names || [];
+  const eventsById = json?.events || {};
+  const latest = (json?.seasonTypes || [])[0];
+  const seen = new Set();
+  const rows = [];
+  for (const cat of latest?.categories || []) {
+    for (const e of cat?.events || []) {
+      const ev = eventsById[e.eventId];
+      if (!ev || seen.has(e.eventId)) continue;
+      seen.add(e.eventId);
+      const stats = {};
+      (e.stats || []).forEach((v, i) => { if (names[i]) stats[names[i]] = statNum({ value: v }); });
+      rows.push({
+        eventId: String(e.eventId),
+        dateISO: ev.gameDate || "",
+        opponent: { id: String(ev.opponent?.id || ""), name: ev.opponent?.displayName || "", abbr: ev.opponent?.abbreviation || "" },
+        atVs: ev.atVs || "",
+        score: ev.score || "",
+        leagueName: ev.leagueName || ev.leagueShortName || "",
+        stats,
+      });
+    }
+  }
+  return rows.sort((a, b) => new Date(b.dateISO) - new Date(a.dateISO));
 }
 
 // ---------- Loaded-matches registry (powers Ctrl+K search) ----------
