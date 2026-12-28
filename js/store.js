@@ -1,4 +1,5 @@
 // localStorage persistence: favorite club, starred matches, UI state.
+import { safeHttpsUrl } from "./api.js";
 const FAV_KEY = "pitchpulse:favoriteClub";
 const STAR_KEY = "pitchpulse:starredMatches";
 const COLLAPSED_KEY = "pitchpulse:sidebarCollapsed";
@@ -16,9 +17,13 @@ function write(key, value) {
 export const emit = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 // Favorite club: { id, name, logo, abbr, leagueSlug, leagueName }
-export function getFavoriteClub() { return read(FAV_KEY, null); }
+export function getFavoriteClub() {
+  const club = read(FAV_KEY, null);
+  if (!club || typeof club !== "object") return null;
+  return { ...club, logo: safeHttpsUrl(club.logo || "") };
+}
 export function setFavoriteClub(club) {
-  if (club) write(FAV_KEY, club); else { try { localStorage.removeItem(FAV_KEY); } catch { /* noop */ } }
+  if (club) write(FAV_KEY, { ...club, logo: safeHttpsUrl(club.logo || "") }); else { try { localStorage.removeItem(FAV_KEY); } catch { /* noop */ } }
   emit("pp:favorite-changed", { club });
 }
 

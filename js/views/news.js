@@ -1,5 +1,5 @@
 import {
-  TOP5_LEAGUES, esc, formatDateLabel, formatLocalTime, getLeagueNews, leagueBySlug, localYYYYMMDDOfISO,
+  TOP5_LEAGUES, esc, formatDateLabel, formatLocalTime, getLeagueNews, leagueBySlug, localYYYYMMDDOfISO, safeHttpsUrl,
 } from "../api.js";
 import { leagueShortFor, t } from "../i18n.js";
 
@@ -58,14 +58,16 @@ export function mountNews(root) {
       } else {
         const cards = visible.map((a) => {
           const league = leagueBySlug(a.leagueSlug);
+          const imgSrc = safeHttpsUrl(a.image);
+          const linkHref = safeHttpsUrl(a.link);
           const card = `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col group hover:border-[#00F0FF]/35 transition">
-            ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" class="w-full h-36 object-cover">` : `<span class="w-full h-36 grid place-items-center font-display font-bold text-2xl" style="background:linear-gradient(135deg, ${league.accent}26, transparent); color:${league.accent}">${esc(league.short)}</span>`}
+            ${imgSrc ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" decoding="async" class="w-full h-36 object-cover">` : `<span class="w-full h-36 grid place-items-center font-display font-bold text-2xl" style="background:linear-gradient(135deg, ${league.accent}26, transparent); color:${league.accent}">${esc(league.short)}</span>`}
             <div class="p-4 flex flex-col flex-1">
               <span class="self-start text-[10px] font-display font-bold px-2 py-0.5 rounded-full border" style="color:${league.accent};border-color:${league.accent}55">${esc(leagueShortFor(a.leagueSlug))}</span>
               <h3 class="font-display font-bold text-white leading-snug mt-2.5">${esc(a.headline)}</h3>
               ${a.description ? `<p class="text-sm text-slate-400 leading-relaxed mt-1.5 line-clamp-3">${esc(a.description)}</p>` : ""}
               <p class="text-[11px] text-slate-500 mt-auto pt-3">${esc(formatDateLabel(localYYYYMMDDOfISO(a.published) || ""))} · <span class="pp-ltr">${esc(formatLocalTime(a.published))}</span> ${esc(t("common.local"))}</p>
-              ${a.link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#00F0FF] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
+              ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#00F0FF] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
             </div></article>`;
           return card;
         }).join("");

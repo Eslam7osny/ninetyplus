@@ -36,7 +36,7 @@ function favCardHtml() {
       <button type="button" data-act="clear-club" title="${esc(t("nav.removeClub"))}" aria-label="${esc(t("nav.removeClub"))}" class="text-slate-500 hover:text-[#FF2E63] transition text-base leading-none px-1">×</button>
     </div>
     <a href="#club/${esc(fav.leagueSlug)}/${esc(fav.id)}" class="flex items-center gap-2.5 mt-2 group">
-      ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-9 h-9 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+      ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-9 h-9 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
       <span class="min-w-0">
         <span class="block text-sm font-semibold text-white truncate group-hover:text-[#00F0FF] transition">${esc(fav.name)}</span>
         <span class="block text-[11px] text-slate-400 truncate">${esc(fav.leagueSlug ? leagueNameFor(fav.leagueSlug) : (fav.leagueName || ""))}</span>
@@ -84,7 +84,7 @@ export function renderSidebar(root) {
 
       <nav class="px-3 pt-4 space-y-1" aria-label="Main sections">
         ${NAV.map((n) => `
-          <a href="${n.href}" data-nav="${n.route}" title="${esc(t(n.key))}" class="pp-nav-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${n.route === activeRoute ? "bg-[rgba(0,240,255,0.10)] text-white border border-[#00F0FF]/25" : "text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent"}">
+          <a href="${esc(n.href)}" data-nav="${esc(n.route)}" title="${esc(t(n.key))}" class="pp-nav-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${n.route === activeRoute ? "bg-[rgba(0,240,255,0.10)] text-white border border-[#00F0FF]/25" : "text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent"}">
             <span class="shrink-0">${n.icon}</span>
             <span class="pp-side-label">${esc(t(n.key))}</span>
           </a>`).join("")}

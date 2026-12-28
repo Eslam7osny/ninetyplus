@@ -114,7 +114,7 @@ export function mountStandings(root) {
       ${p.id ? `<a href="#player/${esc(leagueSlug)}/${esc(tm.id)}/${esc(p.id)}" class="shrink-0 rounded-full hover:ring-2 hover:ring-[#00F0FF]/60 transition" aria-label="${esc(p.name || "Player")} profile">${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", teamName: tm.name || "" })}</a>` : playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", teamName: tm.name || "" })}
       <span class="min-w-0">
         ${p.id ? `<a href="#player/${esc(leagueSlug)}/${esc(tm.id)}/${esc(p.id)}" class="block text-sm font-medium text-white hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>` : `<span class="block text-sm text-white truncate">${esc(p.name)}</span>`}
-        ${tm.id ? `<a href="#club/${esc(leagueSlug)}/${esc(tm.id)}" class="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition truncate">${tm.logo ? `<img src="${esc(tm.logo)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain shrink-0" onerror="this.remove()">` : ""}<span class="truncate">${esc(tm.name)}</span></a>` : `<span class="block text-[11px] text-slate-500 truncate">${esc(tm.name)}</span>`}
+        ${tm.id ? `<a href="#club/${esc(leagueSlug)}/${esc(tm.id)}" class="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition truncate">${tm.logo ? `<img src="${esc(tm.logo)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain shrink-0">` : ""}<span class="truncate">${esc(tm.name)}</span></a>` : `<span class="block text-[11px] text-slate-500 truncate">${esc(tm.name)}</span>`}
       </span>
       <span class="ml-auto text-right shrink-0">
         <span class="font-display font-bold text-lg text-white">${esc(mainValue ?? "—")}</span>
@@ -206,18 +206,18 @@ export function mountStandings(root) {
         const zone = zoneFor(e, leagueSlug, total);
         if (zone.label) zones.set(`${zone.label}|${zone.color}`, zone);
         const isFav = fav && String(fav.id) === String(e.team.id);
-        const num = (v) => `<td class="py-2.5 px-2 text-right font-display ${v === null ? "text-slate-600" : "text-slate-200"}">${v ?? "—"}</td>`;
+        const num = (v) => `<td class="py-2.5 px-2 text-right font-display ${v === null ? "text-slate-600" : "text-slate-200"}">${esc(v ?? "—")}</td>`;
         return `<tr class="border-b border-white/[0.05] last:border-b-0 ${isFav ? "bg-[rgba(0,240,255,0.10)]" : "hover:bg-white/[0.03]"}">
-          <td class="py-2.5 pl-3 pr-2 w-14" title="${esc(zone.label.includes(".") ? t(zone.label) : zone.label)}"><span class="inline-block w-1.5 h-4 rounded-full align-middle mr-2" style="background:${zone.color}"></span><span class="font-display font-bold ${isFav ? "text-[#00F0FF]" : "text-white"}">${esc(e.rank)}</span></td>
+          <td class="py-2.5 pl-3 pr-2 w-14" title="${esc(zone.label.includes(".") ? t(zone.label) : zone.label)}"><span class="inline-block w-1.5 h-4 rounded-full align-middle mr-2" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#00F0FF]" : "text-white"}">${esc(e.rank)}</span></td>
           <td class="py-2.5 px-2">
-            ${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2.5 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}<span class="truncate ${isFav ? "text-[#00F0FF] font-bold" : "text-slate-100 group-hover:text-[#00F0FF]"} transition">${esc(e.team.name)}</span>${isFav ? `<span class="text-[9px] font-display font-bold text-[#04121A] bg-[#00F0FF] rounded px-1 py-px shrink-0">${esc(t("standings.myClubChip"))}</span>` : ""}</a>` : `<span class="text-slate-200">${esc(e.team.name)}</span>`}
+            ${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2.5 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async">` : ""}<span class="truncate ${isFav ? "text-[#00F0FF] font-bold" : "text-slate-100 group-hover:text-[#00F0FF]"} transition">${esc(e.team.name)}</span>${isFav ? `<span class="text-[9px] font-display font-bold text-[#04121A] bg-[#00F0FF] rounded px-1 py-px shrink-0">${esc(t("standings.myClubChip"))}</span>` : ""}</a>` : `<span class="text-slate-200">${esc(e.team.name)}</span>`}
           </td>
           ${num(e.stats.P)}${num(e.stats.W)}${num(e.stats.D)}${num(e.stats.L)}${num(e.stats.GF)}${num(e.stats.GA)}
           <td class="py-2.5 px-2 text-right font-display ${e.stats.GD === null ? "text-slate-600" : e.stats.GD > 0 ? "text-[#10B981]" : e.stats.GD < 0 ? "text-[#FF2E63]" : "text-slate-200"}">${esc(fmtGD(e.stats.GD))}</td>
-          <td class="py-2.5 px-2 text-right font-display font-bold text-white">${e.stats.Pts ?? "—"}</td>
+          <td class="py-2.5 px-2 text-right font-display font-bold text-white">${esc(e.stats.Pts ?? "—")}</td>
         </tr>`;
       }).join("");
-      const legend = zones.size ? `<div class="flex flex-wrap gap-x-4 gap-y-1.5 px-4 py-3 border-t border-white/[0.06]">${[...zones.values()].map((z) => `<span class="flex items-center gap-1.5 text-[11px] text-slate-400"><span class="w-2 h-2 rounded-full" style="background:${z.color}"></span>${esc(z.label.includes(".") ? t(z.label) : z.label)}</span>`).join("")}</div>` : "";
+      const legend = zones.size ? `<div class="flex flex-wrap gap-x-4 gap-y-1.5 px-4 py-3 border-t border-white/[0.06]">${[...zones.values()].map((z) => `<span class="flex items-center gap-1.5 text-[11px] text-slate-400"><span class="w-2 h-2 rounded-full" style="background:${esc(z.color)}"></span>${esc(z.label.includes(".") ? t(z.label) : z.label)}</span>`).join("")}</div>` : "";
       return `<section class="glass rounded-2xl overflow-hidden pp-enter" aria-label="${esc(g.name || league.name)} standings">
         ${data.groups.length > 1 ? `<h2 class="font-display font-bold text-white px-4 pt-4">${esc(g.name)}</h2>` : ""}
         <div class="overflow-x-auto pp-scroll"><table class="w-full min-w-[620px] text-sm">
@@ -236,7 +236,7 @@ export function mountStandings(root) {
     const bestDef = [...entries].filter((e) => e.stats.GA !== null).sort((a, b) => a.stats.GA - b.stats.GA || (b.stats.GD ?? -99) - (a.stats.GD ?? -99) || byName(a, b)).slice(0, 5);
     const anaRow = (e, i, main, sub) => `<li class="flex items-center gap-2.5 py-2 border-b border-white/[0.05] last:border-b-0">
       <span class="font-display font-bold text-slate-500 w-5 shrink-0">${i + 1}</span>
-      ${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+      ${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
       ${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="text-sm text-slate-100 hover:text-[#00F0FF] transition truncate">${esc(e.team.shortName || e.team.name)}</a>` : `<span class="text-sm text-slate-100 truncate">${esc(e.team.shortName || e.team.name)}</span>`}
       <span class="ml-auto text-right shrink-0"><span class="font-display font-bold text-white">${esc(main)}</span> <span class="text-[11px] text-slate-500">${esc(sub)}</span></span></li>`;
     const attacksHtml = topAttack.length ? topAttack.map((e, i) => anaRow(e, i, e.stats.GF, t("standings.perMatch", { v: perMatch(e.stats.GF, e.stats.P) }))).join("") : `<li class="text-sm text-slate-500 py-2">${esc(t("detail.noStatsUnavailable"))}</li>`;
@@ -249,7 +249,7 @@ export function mountStandings(root) {
         const gap = (leaderPts ?? 0) - (e.stats.Pts ?? 0);
         return `<li class="flex items-center gap-2.5 py-2 border-b border-white/[0.05] last:border-b-0">
           <span class="font-display font-bold ${i === 0 ? "text-[#FFC53D]" : "text-slate-500"} w-5 shrink-0">${i + 1}</span>
-          ${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+          ${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
           <span class="text-sm text-slate-100 truncate">${esc(e.team.shortName || e.team.name)}</span>
           <span class="ml-auto font-display font-bold text-white shrink-0">${esc(e.stats.Pts ?? "—")} <span class="text-[10px] text-slate-500 font-normal">${esc(t("standings.pts"))}</span></span>
           <span class="text-[11px] font-display shrink-0 w-20 text-right ${gap === 0 ? "text-[#10B981]" : "text-slate-400"}">${gap === 0 ? esc(t("standings.leader")) : esc(t("standings.behind", { n: gap }))}</span>
@@ -261,7 +261,7 @@ export function mountStandings(root) {
     const tieCount = bracket ? Object.values(bracket.ties || {}).reduce((a, t) => a + t.length, 0) : 0;
     const championHtml = bracket?.champion ? `<div class="flex justify-end mt-2">
       <span class="pp-champion-badge flex items-center gap-2.5 rounded-full pl-2 pr-4 py-1.5">
-        ${bracket.champion.logo ? `<img src="${esc(bracket.champion.logo)}" alt="" loading="lazy" decoding="async" class="w-7 h-7 object-contain" onerror="this.remove()">` : ""}
+        ${bracket.champion.logo ? `<img src="${esc(bracket.champion.logo)}" alt="" loading="lazy" decoding="async" class="w-7 h-7 object-contain">` : ""}
         <span class="text-left leading-tight"><span class="block text-[9px] font-display font-bold tracking-[0.18em] text-[#7A5A00]">${esc(t("standings.champion"))}</span><span class="block font-display font-bold text-[#1A1200] text-sm">${esc(bracket.champion.name)}</span></span>
       </span></div>` : "";
     const bracketHtml = leagueSlug === "uefa.champions" ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="UCL knockout bracket">

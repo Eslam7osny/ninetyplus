@@ -121,7 +121,7 @@ export function mountMatches(root) {
     const team = m[side];
     const fav = getFavoriteClub();
     const isFav = fav && String(team.id) === String(fav.id);
-    const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
+    const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
     const name = `<span class="truncate ${isFav ? "text-white font-bold" : "text-slate-200 font-medium"}"><span class="sm:hidden">${esc(team.abbr || team.shortName)}</span><span class="hidden sm:inline">${esc(team.shortName)}</span></span>`;
     const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="hidden md:inline shrink-0 opacity-60 hover:opacity-100 hover:text-[#00F0FF] text-slate-500 transition text-sm leading-none">◎</button>` : "";
     const clubLink = team.id

@@ -1,3 +1,5 @@
+import { safeHttpsUrl } from "./api.js";
+
 // Player photo resolver: localStorage cache (30d positive / 7d negative),
 // in-flight dedupe, concurrency-limited fallback queue (max 4).
 // Order: cache -> ESPN CDN headshot -> TheSportsDB (key 123; the old "3" key
@@ -49,10 +51,12 @@ export function getCachedPhotoSync(player, { isCoach = false } = {}) {
   if (!entry || typeof entry.ts !== "number") return { state: "miss" };
   const ttl = entry.v ? URL_TTL_MS : NONE_TTL_MS;
   if (Date.now() - entry.ts > ttl) return { state: "miss" };
-  return entry.v ? { state: "hit", url: entry.v } : { state: "none" };
+  if (!entry.v) return { state: "none" };
+  const safeUrl = safeHttpsUrl(entry.v); // never trust a cached URL verbatim
+  return safeUrl ? { state: "hit", url: safeUrl } : { state: "miss" };
 }
 function cacheSet(key, url) {
-  loadCache()[key] = { v: url || null, ts: Date.now() };
+  loadCache()[key] = { v: url ? safeHttpsUrl(url) : null, ts: Date.now() };
   saveCache();
 }
 
@@ -157,7 +161,7 @@ async function fromTheSportsDB(fullName, teamName) {
   const nameHit = players.find((p) => normName(p.strPlayer || "") === wanted);
   const pick = teamHit || nameHit;
   if (!pick) return { url: null, definitive: true };
-  const photoUrl = pick.strCutout || pick.strThumb || "";
+  const photoUrl = safeHttpsUrl(pick.strCutout || pick.strThumb || "");
   if (!photoUrl) return { url: null, definitive: true };
   return { url: (await imageLoads(photoUrl)) ? photoUrl : null, definitive: true };
 }
@@ -177,7 +181,7 @@ async function fromWikipedia(fullName, { isCoach = false } = {}) {
   const titleNorm = normName(json.title || "");
   const nameOk = titleNorm === wanted || wanted.split(" ").every((tok) => titleNorm.includes(tok));
   if (!nameOk) return { url: null, definitive: true };
-  const url = json.thumbnail?.source || json.originalimage?.source || "";
+  const url = safeHttpsUrl(json.thumbnail?.source || json.originalimage?.source || "");
   if (!url) return { url: null, definitive: true };
   return { url: (await imageLoads(url)) ? url : null, definitive: true };
 }
@@ -198,9 +202,9 @@ export function resolvePlayerPhoto(player, teamName = "", { skipCdn = false, isC
   const promise = (async () => {
     try {
       if (!skipCdn && !isCoach) { // coach/manager photos never come from the player CDN
-        const espnUrl = typeof player.headshot === "string" && player.headshot
+        const espnUrl = safeHttpsUrl(typeof player.headshot === "string" && player.headshot
           ? player.headshot
-          : player.id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${player.id}.png` : "";
+          : player.id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${encodeURIComponent(player.id)}.png` : "");
         if (espnUrl && (await imageLoads(espnUrl))) {
           cacheSet(key, espnUrl);
           return espnUrl;

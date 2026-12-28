@@ -111,7 +111,7 @@ export function renderHeader(root) {
 
   function section(title, rows) {
     if (!rows.length) return "";
-    return `<p class="px-3 pt-3 pb-1 text-[11px] uppercase tracking-[0.14em] text-slate-500 font-display">${title}</p>${rows.join("")}`;
+    return `<p class="px-3 pt-3 pb-1 text-[11px] uppercase tracking-[0.14em] text-slate-500 font-display">${esc(title)}</p>${rows.join("")}`;
   }
   function setActive(idx) {
     activeIdx = idx;
@@ -175,7 +175,7 @@ export function renderHeader(root) {
       });
       const i = actions.length - 1;
       return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-        ${c.logo ? `<img src="${esc(c.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+        ${c.logo ? `<img src="${esc(c.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
         <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(c.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(leagueNameOf(c))} · ${esc(t("omni.pinHint"))}</span></span>
         <span class="ml-auto text-[10px] font-display text-slate-500 shrink-0">${esc(c.abbr)}</span></button>`;
     });
@@ -195,7 +195,7 @@ export function renderHeader(root) {
         const score = m.status === "upcoming" ? formatLocalTime(m.dateISO) : `${m.home.score ?? 0}–${m.away.score ?? 0}`;
         const chip = m.status === "live" ? `<span class="text-[#FF2E63] font-display">${esc(m.displayClock || "LIVE")}</span>` : m.status === "finished" ? `<span class="text-slate-500 font-display">${esc(m.statusDetail)}</span>` : `<span class="text-slate-400">${esc(score)}</span>`;
         return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-          ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+          ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
           <span class="text-sm text-slate-200 truncate">${hl(m.home.shortName, q)} <span class="text-slate-500">${esc(t("common.vs"))}</span> ${hl(m.away.shortName, q)}</span>
           <span class="ml-auto text-[11px] shrink-0 flex items-center gap-2"><span class="text-slate-500 hidden sm:inline">${esc(leagueNameOf(m))}</span>${chip}</span></button>`;
       });

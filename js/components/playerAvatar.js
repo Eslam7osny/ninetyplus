@@ -1,4 +1,4 @@
-import { esc } from "../api.js";
+import { esc, safeHttpsUrl } from "../api.js";
 import { getCachedPhotoSync, resolvePlayerPhoto } from "../playerPhotos.js";
 
 export function playerInitials(name) {
@@ -14,7 +14,9 @@ export function teardownPlayerAvatars() {
   observedSpans = new WeakSet();
 }
 
-function applyPhoto(span, url) {
+function applyPhoto(span, rawUrl) {
+  const url = safeHttpsUrl(rawUrl);
+  if (!url) return;
   const layer = span.querySelector("[data-avatar-layer]");
   if (!layer || layer.querySelector("img")) return;
   const img = document.createElement("img");
@@ -101,11 +103,11 @@ export function initPlayerAvatars(container, { immediate = false } = {}) {
  */
 export function playerAvatarHtml(player, { sizeClass = "w-12 h-12", textClass = "text-base", style = "", badge = null, teamName = "", isCoach = false } = {}) {
   const cached = getCachedPhotoSync(player, { isCoach });
-  const cachedUrl = cached.state === "hit" ? cached.url : (player?.photo || "");
+  const cachedUrl = safeHttpsUrl(cached.state === "hit" ? cached.url : (player?.photo || ""));
   return `<span class="relative inline-grid place-items-center rounded-full shrink-0 ${sizeClass}" style="${esc(style)}" role="img" aria-label="${esc(player?.name || "Player")}" data-player-avatar${isCoach ? ' data-coach="1"' : ""} data-player-id="${esc(player?.id || "")}" data-player-name="${esc(player?.name || "")}" data-team-name="${esc(teamName || "")}">
     <span class="absolute inset-0 rounded-full overflow-hidden" data-avatar-layer>
       <span class="absolute inset-0 grid place-items-center font-display font-bold ${textClass}" style="background:linear-gradient(160deg, rgba(0,240,255,0.22), rgba(139,92,246,0.20));color:#E6EAF2" aria-hidden="true">${esc(playerInitials(player?.name))}</span>
-      ${cachedUrl ? `<img src="${esc(cachedUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover object-top opacity-0 transition-opacity duration-500" onload="this.style.opacity=1" onerror="this.remove()">` : ""}
+      ${cachedUrl ? `<img src="${esc(cachedUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fade-in="1" class="absolute inset-0 w-full h-full object-cover object-top opacity-0 transition-opacity duration-500">` : ""}
     </span>
     ${badge !== null && badge !== "" && badge !== undefined ? `<span class="absolute bottom-0 right-0 translate-x-[18%] translate-y-[18%] text-[8px] font-display font-bold bg-[#0E1320] border border-white/25 text-white rounded-full px-1 leading-tight z-10">#${esc(badge)}</span>` : ""}
   </span>`;

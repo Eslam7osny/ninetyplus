@@ -54,7 +54,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       ["profile.club", null], // rendered as link below
     ];
     const factsHtml = facts.map(([key, value]) => key === "profile.club"
-      ? `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain" onerror="this.remove()">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#00F0FF] transition truncate">${esc(team?.name || "Club")}</span></a></div>`
+      ? `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#00F0FF] transition truncate">${esc(team?.name || "Club")}</span></a></div>`
       : `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><p class="font-display font-bold text-white text-sm mt-1 truncate">${esc(value)}</p></div>`
     ).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" aria-label="Player identity">
@@ -63,7 +63,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         <div class="min-w-0 flex-1">
           <h2 class="font-display font-bold text-white text-2xl leading-tight">${esc(p.name)}</h2>
           <p class="text-sm text-slate-400 mt-1 flex flex-wrap items-center gap-1.5">
-            ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain" onerror="this.remove()">` : ""}
+            ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain">` : ""}
             <span>${esc(team?.name || "Club")}</span><span class="text-slate-600">·</span><span>${esc(leagueNameFor(leagueSlug))}</span>
           </p>
           <button type="button" data-open-cyber-card class="mt-3 flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[#04121A] bg-gradient-to-r from-[#00F0FF] via-[#8B5CF6] to-[#EC4899] hover:brightness-110 transition shadow-[0_0_18px_rgba(139,92,246,0.35)]">
@@ -86,13 +86,13 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       const isHome = String(nextMatch.home.id) === String(teamId);
       const opp = isHome ? nextMatch.away : nextMatch.home;
       return `<a href="#match/${esc(leagueSlug)}/${esc(nextMatch.id)}" class="pp-match-row flex items-center gap-3 rounded-xl border border-white/[0.08] px-3 py-2.5 mt-2 hover:border-[#00F0FF]/35">
-        ${opp.logo ? `<img src="${esc(opp.logo)}" alt="" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0" onerror="this.remove()">` : ""}
+        ${opp.logo ? `<img src="${esc(opp.logo)}" alt="" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0">` : ""}
         <span class="min-w-0"><span class="block text-sm font-medium text-white truncate">${esc(isHome ? t("common.vs") : t("common.at"))} ${esc(opp.name)}</span><span class="block text-[11px] text-slate-500">${esc(formatDateLabel(localYYYYMMDDOfISO(nextMatch.dateISO) || ""))} · ${esc(formatLocalTime(nextMatch.dateISO))} local${nextMatch.venue ? ` · ${esc(nextMatch.venue)}` : ""}</span></span>
         <span class="ml-auto text-[#00F0FF] text-sm shrink-0">→</span></a>`;
     })() : `<p class="text-sm text-slate-500 mt-2">${esc(t("profile.nextNA"))}</p>`;
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Club context">
       <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.clubContext"))}</h3>
-      <p class="text-sm text-slate-300 mt-2 flex items-center gap-2">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain" onerror="this.remove()">` : ""}<span>${rankLine}</span></p>
+      <p class="text-sm text-slate-300 mt-2 flex items-center gap-2">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain">` : ""}<span>${rankLine}</span></p>
       <p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500 mt-4">${esc(t("profile.nextMatch"))}</p>
       ${nextHtml}
     </section>`;
@@ -165,7 +165,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       <td class="py-2.5 px-3 font-display font-semibold text-white whitespace-nowrap">${esc(r.season)}</td>
       <td class="py-2.5 px-3 text-slate-200">${esc(r.club)}</td>
       <td class="py-2.5 px-3 text-slate-400">${esc(r.competition)}</td>
-      ${[r.apps, r.goals, r.assists, r.yellow, r.red].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === null ? "text-slate-600" : "text-slate-100"}">${v ?? "—"}</td>`).join("")}
+      ${[r.apps, r.goals, r.assists, r.yellow, r.red].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === null ? "text-slate-600" : "text-slate-100"}">${esc(v ?? "—")}</td>`).join("")}
     </tr>`).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Season by season">
       <h3 class="font-display font-bold text-white tracking-wide mb-2">${esc(t("profile.matrix"))}</h3>

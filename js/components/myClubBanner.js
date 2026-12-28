@@ -17,7 +17,7 @@ export function renderMyClubBanner(root) {
     const live = games.find((g) => g.status === "live");
     const next = games.find((g) => g.status === "upcoming" && new Date(g.dateISO).getTime() > now);
     const last = [...games].reverse().find((g) => g.status === "finished");
-    const fmtGame = (label, g) => `${label}: <span class="text-white font-medium">${esc(g.home.shortName)} ${esc(t("common.vs"))} ${esc(g.away.shortName)}</span> <span class="text-slate-500">· ${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))} · ${esc(formatLocalTime(g.dateISO))}</span>`;
+    const fmtGame = (label, g) => `${esc(label)}: <span class="text-white font-medium">${esc(g.home.shortName)} ${esc(t("common.vs"))} ${esc(g.away.shortName)}</span> <span class="text-slate-500">· ${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))} · ${esc(formatLocalTime(g.dateISO))}</span>`;
     if (live) {
       detail.innerHTML = `<span class="live-dot inline-block w-2 h-2 rounded-full mr-1.5 align-middle"></span><span class="text-[#FF2E63] font-display font-semibold text-xs tracking-wide">${esc(t("banner.liveNow"))}</span> ${fmtGame("", live)} <span class="font-display text-[#00F0FF] pp-ltr inline-block">${esc(live.home.score ?? 0)}–${esc(live.away.score ?? 0)}</span>`;
     } else if (next) {
@@ -37,7 +37,7 @@ export function renderMyClubBanner(root) {
     root.innerHTML = `
       <section class="glass rounded-2xl px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 pp-enter" aria-label="My Club Pulse">
         <span class="flex items-center gap-2.5 min-w-0">
-          ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-10 h-10 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+          ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-10 h-10 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
           <span class="min-w-0">
             <span class="block font-display font-bold text-white truncate">${esc(fav.name)}</span>
             <span class="block text-[11px] text-slate-400">${esc(fav.leagueSlug ? leagueNameFor(fav.leagueSlug) : (fav.leagueName || ""))} · ${esc(t("banner.myClubPulse"))}</span>

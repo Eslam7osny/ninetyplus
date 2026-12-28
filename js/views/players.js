@@ -79,8 +79,8 @@ export function mountPlayersExplorer(root) {
               ${p.jersey !== "" && p.jersey != null ? `<span class="text-[10px] font-display text-slate-400 border border-white/12 rounded px-1.5 py-0.5">#${esc(p.jersey)}</span>` : ""}
             </span>
             <span class="flex items-center gap-1.5 mt-2 text-[11px] text-slate-400">
-              ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain" onerror="this.remove()">` : ""}
-              ${[p.age != null ? `${esc(t("players.age"))} ${esc(p.age)}` : "", p.height || "", p.nationality || ""].filter(Boolean).join(" · ")}
+              ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-4 h-4 object-contain">` : ""}
+              ${[p.age != null ? `${esc(t("players.age"))} ${esc(p.age)}` : "", p.height ? esc(p.height) : "", p.nationality ? esc(p.nationality) : ""].filter(Boolean).join(" · ")}
             </span>
           </span>
         </span></a>`;

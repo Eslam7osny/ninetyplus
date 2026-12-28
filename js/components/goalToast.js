@@ -70,7 +70,7 @@ export function initGoalToasts() {
     el.setAttribute("tabindex", "0");
     el.setAttribute("aria-label", `Goal by ${scorer.name}. Open match.`);
     el.innerHTML = `
-      ${scorer.logo ? `<img src="${esc(scorer.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-10 h-10 object-contain shrink-0" onerror="this.remove()">` : ""}
+      ${scorer.logo ? `<img src="${esc(scorer.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-10 h-10 object-contain shrink-0">` : ""}
       <span class="min-w-0 flex-1">
         <span class="block font-display font-bold text-[#10B981] tracking-wide leading-none">${esc(t("toast.goal"))}</span>
         <span class="block text-sm font-semibold text-white truncate mt-1">${esc(scorer.name)}</span>

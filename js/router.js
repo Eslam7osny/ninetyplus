@@ -1,4 +1,4 @@
-import { esc } from "./api.js";
+import { esc, isSafeId, isSupportedLeagueSlug } from "./api.js";
 import { t } from "./i18n.js";
 import { mountMatches } from "./views/matches.js";
 import { mountMatchDetail } from "./views/matchDetail.js";
@@ -9,6 +9,11 @@ import { mountPlayerProfile } from "./views/playerProfile.js";
 import { mountNews } from "./views/news.js";
 
 const PLACEHOLDERS = {};
+
+/** decodeURIComponent that never throws on malformed % sequences in the hash. */
+function safeDecode(s) {
+  try { return decodeURIComponent(s); } catch { return ""; }
+}
 
 function parseRoute() {
   const raw = (location.hash || "#matches").replace(/^#\/?/, "");
@@ -49,9 +54,9 @@ export function startRouter(viewRoot) {
     if (route === "matches") {
       cleanup = mountMatches(viewRoot) || null;
     } else if (route === "match") {
-      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
-      const eventId = parts[2] ? decodeURIComponent(parts[2]) : "";
-      if (leagueSlug && eventId) {
+      const leagueSlug = parts[1] ? safeDecode(parts[1]) : "";
+      const eventId = parts[2] ? safeDecode(parts[2]) : "";
+      if (isSupportedLeagueSlug(leagueSlug) && isSafeId(eventId)) {
         cleanup = mountMatchDetail(viewRoot, leagueSlug, eventId) || null;
       } else {
         viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.match"));
@@ -61,10 +66,10 @@ export function startRouter(viewRoot) {
     } else if (route === "news") {
       cleanup = mountNews(viewRoot) || null;
     } else if (route === "player") {
-      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
-      const clubTeamId = parts[2] ? decodeURIComponent(parts[2]) : "";
-      const playerId = parts[3] ? decodeURIComponent(parts[3]) : "";
-      if (leagueSlug && clubTeamId && playerId) {
+      const leagueSlug = parts[1] ? safeDecode(parts[1]) : "";
+      const clubTeamId = parts[2] ? safeDecode(parts[2]) : "";
+      const playerId = parts[3] ? safeDecode(parts[3]) : "";
+      if (isSupportedLeagueSlug(leagueSlug) && isSafeId(clubTeamId) && isSafeId(playerId)) {
         cleanup = mountPlayerProfile(viewRoot, leagueSlug, clubTeamId, playerId) || null;
       } else {
         viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.player"));
@@ -72,9 +77,9 @@ export function startRouter(viewRoot) {
     } else if (route === "standings") {
       cleanup = mountStandings(viewRoot) || null;
     } else if (route === "club") {
-      const leagueSlug = parts[1] ? decodeURIComponent(parts[1]) : "";
-      const clubTeamId = parts[2] ? decodeURIComponent(parts[2]) : "";
-      if (leagueSlug && clubTeamId) {
+      const leagueSlug = parts[1] ? safeDecode(parts[1]) : "";
+      const clubTeamId = parts[2] ? safeDecode(parts[2]) : "";
+      if (isSupportedLeagueSlug(leagueSlug) && isSafeId(clubTeamId)) {
         cleanup = mountClub(viewRoot, leagueSlug, clubTeamId) || null;
       } else {
         viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.club"));

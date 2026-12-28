@@ -49,13 +49,13 @@ function setApiStatus(state) {
 // Key is the EXACT full request URL (including ?dates=YYYYMMDD) so different
 // dates can never collide. Prefix versioned (v3): shipping this fix orphans
 // every stale v2 entry (incl. the removed league adapter URLs).
-const CACHE_PREFIX = "pp_cache_v3:";
+const CACHE_PREFIX = "pp_cache_v4:"; // v4: security pass — orphan pre-sanitization cached payloads
 const memoryCache = new Map(); // fast path: 0ms reads, no repeated JSON.parse
 const inFlight = new Map(); // URL -> pending Promise (dedupes concurrent identical requests)
 const FETCH_TIMEOUT_MS = 10000;
 const MEMORY_CACHE_MAX = 500;
 // Purge pre-fix (v1/v2) entries once — v1 was keyed without the date in some paths.
-try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:") || k.startsWith("pp_cache_v2:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
+try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:") || k.startsWith("pp_cache_v2:") || k.startsWith("pp_cache_v3:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
 // Purge cached entries for leagues no longer in LEAGUES (stale defaults from
 // older builds) so they can never be served or re-requested.
 try {
@@ -162,8 +162,37 @@ export function formatLongDate(yyyymmdd) {
   const d = parseYYYYMMDD(yyyymmdd);
   return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(d) : "—";
 }
-export function esc(value) {
+export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+/** Shared alias used across all views/components (single implementation). */
+export const esc = escapeHtml;
+
+/**
+ * Allow ONLY absolute https:// URLs (no credentials). Blocks javascript:,
+ * data:text/html, http:, protocol-relative and malformed values — returns
+ * "" so callers can omit the href/src entirely. Use for every external
+ * link href and remote image src, together with escapeHtml at insertion.
+ */
+export function safeHttpsUrl(url) {
+  const raw = String(url ?? "").trim();
+  if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password) return "";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
+
+export function isSupportedLeagueSlug(slug) {
+  return SUPPORTED_LEAGUE_SLUGS.has(String(slug || ""));
+}
+
+/** Route/API identifiers (event/team/player ids) are alphanumeric only. */
+export function isSafeId(value) {
+  return /^[A-Za-z0-9]+$/.test(String(value || ""));
 }
 
 // ---------- Normalization (defensive optional chaining everywhere) ----------
@@ -177,7 +206,7 @@ function normTeam(comp) {
     name: t.displayName || t.name || t.location || "TBD",
     shortName: t.shortDisplayName || t.name || t.abbreviation || "TBD",
     abbr: t.abbreviation || "",
-    logo: t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
+    logo: safeHttpsUrl(t.logo || t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${encodeURIComponent(t.id)}.png` : "")),
     score: Number.isNaN(score) && score !== null ? null : score,
     record: comp?.records?.find((r) => r.type === "total")?.summary || comp?.records?.[0]?.summary || "",
   };
@@ -255,7 +284,7 @@ export async function getLeagueClubIndex(leagueSlug, opts = {}) {
         name: t.displayName || t.name || t.location || "Unknown",
         shortName: t.shortDisplayName || t.name || "",
         abbr: t.abbreviation || "",
-        logo: t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || t.logo || "",
+        logo: safeHttpsUrl(t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || t.logo || ""),
         leagueSlug,
         leagueName: leagueBySlug(leagueSlug).name,
       });
@@ -322,7 +351,7 @@ export async function getStandings(leagueSlug, season = null, bypassCacheOrOpts 
           name: t.displayName || t.name || t.location || "Unknown",
           shortName: t.shortDisplayName || t.name || "",
           abbr: t.abbreviation || "",
-          logo: t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500-dark/${t.id}.png` : ""),
+          logo: safeHttpsUrl(t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500-dark/${encodeURIComponent(t.id)}.png` : "")),
         },
         stats: {
           P: sm.gamesPlayed ?? null, W: sm.wins ?? null, D: sm.ties ?? null, L: sm.losses ?? null,
@@ -351,9 +380,9 @@ export async function getStandings(leagueSlug, season = null, bypassCacheOrOpts 
  */
 export function getPlayerHeadshotUrl(athlete) {
   const hs = athlete?.headshot;
-  if (typeof hs === "string" && hs) return hs;
-  if (hs?.href) return hs.href;
-  if (athlete?.id) return `https://a.espncdn.com/i/headshots/soccer/players/full/${athlete.id}.png`;
+  if (typeof hs === "string" && hs) return safeHttpsUrl(hs);
+  if (hs?.href) return safeHttpsUrl(hs.href);
+  if (athlete?.id) return safeHttpsUrl(`https://a.espncdn.com/i/headshots/soccer/players/full/${encodeURIComponent(athlete.id)}.png`);
   return "";
 }
 
@@ -435,7 +464,7 @@ export async function getCurrentCoach(clubName) {
     id: coachId,
     name: label,
     nationality,
-    photo: photoFile ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(photoFile)}?width=400` : "",
+    photo: photoFile ? safeHttpsUrl(`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(photoFile)}?width=400`) : "",
   }, true);
 }
 
@@ -466,7 +495,7 @@ export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) 
       age: statNum({ value: a?.age }) ?? null,
       dob: a?.dateOfBirth || "",
       nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
-      flag: a?.flag?.href || "",
+      flag: safeHttpsUrl(a?.flag?.href || ""),
       headshot: getPlayerHeadshotUrl(a),
       stats,
       leagueSlug,
@@ -781,7 +810,7 @@ export async function getLeagueTeams(leagueSlug, bypassCacheOrOpts = {}) {
         name: t.displayName || t.name || t.location || "Unknown",
         shortName: t.shortDisplayName || t.name || "",
         abbr: t.abbreviation || "",
-        logo: t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
+        logo: safeHttpsUrl(t.logos?.find((l) => l.rel?.includes("dark"))?.href || t.logos?.[0]?.href || (t.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${encodeURIComponent(t.id)}.png` : "")),
         leagueSlug,
         leagueName: league.name,
       };
@@ -800,8 +829,8 @@ function normNewsArticle(a, leagueSlug) {
     headline: a?.headline || "",
     description: a?.description || "",
     published: a?.published || a?.lastModified || "",
-    image: a?.images?.[0]?.url || "",
-    link: a?.links?.web?.href || "",
+    image: safeHttpsUrl(a?.images?.[0]?.url || ""),
+    link: safeHttpsUrl(a?.links?.web?.href || ""),
     leagueSlug,
     leagueName: league.name,
     leagueShort: league.short,
@@ -946,7 +975,7 @@ function normCoreTeam(t, leagueSlug) {
     name: t?.displayName || t?.name || t?.location || "Unknown",
     shortName: t?.shortDisplayName || t?.name || "",
     abbr: t?.abbreviation || "",
-    logo: t?.logos?.find((l) => l.rel?.includes("dark"))?.href || t?.logos?.[0]?.href || (t?.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` : ""),
+    logo: safeHttpsUrl(t?.logos?.find((l) => l.rel?.includes("dark"))?.href || t?.logos?.[0]?.href || (t?.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${encodeURIComponent(t.id)}.png` : "")),
     leagueSlug,
     leagueName: league.name,
   };
@@ -1031,7 +1060,7 @@ export async function getLeagueLeaders(leagueSlug, seasonYear, bypassCacheOrOpts
       if (!player.id) player.id = athId;
       const teamNorm = team
         ? normCoreTeam(team, leagueSlug)
-        : { id: teamId, name: "", shortName: "", abbr: "", logo: teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : "", leagueSlug, leagueName: leagueBySlug(leagueSlug).name };
+        : { id: teamId, name: "", shortName: "", abbr: "", logo: safeHttpsUrl(teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${encodeURIComponent(teamId)}.png` : ""), leagueSlug, leagueName: leagueBySlug(leagueSlug).name };
       return {
         rank: i + 1,
         player,

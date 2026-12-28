@@ -1,4 +1,4 @@
-import { esc } from "../api.js";
+import { esc, safeHttpsUrl } from "../api.js";
 import { t } from "../i18n.js";
 import { getCachedPhotoSync, resolvePlayerPhoto } from "../playerPhotos.js";
 
@@ -67,16 +67,16 @@ function groupedStarters(starters) {
 function playerMarker(x, y, p, side, href, teamName) {
   const grad = side === "home" ? "url(#ppHomeGrad)" : "url(#ppAwayGrad)";
   const label = p.jersey !== "" && p.jersey != null ? String(p.jersey) : (p.posAbbr || "?");
-  const clipId = `ppClip-${side}-${p.id || "x"}`;
+  const clipId = `ppClip-${side}-${String(p.id || "x").replace(/[^A-Za-z0-9_-]/g, "")}`;
   const cached = getCachedPhotoSync(p);
-  const cachedUrl = cached.state === "hit" ? cached.url : "";
+  const cachedUrl = cached.state === "hit" ? safeHttpsUrl(cached.url) : "";
   const hasJersey = p.jersey !== "" && p.jersey != null;
   const inner = `<g class="pp-pitch-node" data-pitch-player data-player-id="${esc(p.id || "")}" data-player-name="${esc(p.name || "")}" data-team-name="${esc(teamName || "")}" data-px="${x}" data-py="${y}" data-clip="${clipId}">
     <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}</title>
     <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="16"/></clipPath>
     <circle class="pp-node-ring" cx="${x}" cy="${y}" r="16" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
     <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#04121A">${esc(label)}</text>
-    ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - 16}" y="${y - 16}" width="32" height="32" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" onload="this.style.opacity=1" onerror="this.remove()"/>` : ""}
+    ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - 16}" y="${y - 16}" width="32" height="32" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" data-fade-in="1"/>` : ""}
     ${hasJersey ? `<g class="pp-jersey-pill"><rect x="${x + 6}" y="${y + 8}" width="16" height="11" rx="4" fill="#0E1320" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + 14}" y="${y + 16.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
     <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="rgba(230,234,242,0.92)">${esc(p.shortName || p.name)}</text>
   </g>`;
@@ -93,7 +93,8 @@ export function initPitchPhotos(container) {
     const who = { id: g.dataset.playerId, name: g.dataset.playerName };
     const cached = getCachedPhotoSync(who);
     if (cached.state === "none") return;
-    const insert = (url) => {
+    const insert = (rawUrl) => {
+      const url = safeHttpsUrl(rawUrl);
       if (!url || g.querySelector("image.pp-pitch-photo")) return;
       const x = Number(g.dataset.px), y = Number(g.dataset.py);
       const img = document.createElementNS(SVGNS, "image");

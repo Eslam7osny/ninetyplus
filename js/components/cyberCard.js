@@ -34,7 +34,7 @@ export function openCyberCard({ player, team, leagueName = "", leagueShort = "",
         <div class="relative flex flex-col items-center text-center mt-5">
           ${playerAvatarHtml(player, { sizeClass: "w-28 h-28", textClass: "text-3xl", style: `border:2px solid ${accent};box-shadow:0 0 26px ${accent}44`, teamName: team?.name || "" })}
           <h3 class="font-display font-bold text-white text-2xl leading-tight mt-3 px-2">${esc(player?.name || "Unknown Player")}</h3>
-          <p class="text-sm text-slate-400 mt-1 flex items-center justify-center gap-1.5">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-6 h-6 object-contain" onerror="this.remove()">` : ""}<span>${esc(team?.name || "")}${leagueName ? ` · ${esc(leagueName)}` : ""}</span></p>
+          <p class="text-sm text-slate-400 mt-1 flex items-center justify-center gap-1.5">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-6 h-6 object-contain">` : ""}<span>${esc(team?.name || "")}${leagueName ? ` · ${esc(leagueName)}` : ""}</span></p>
           <div class="flex items-center gap-2 mt-3">
             <span class="font-display font-bold text-[#04121A] bg-[#00F0FF] rounded-lg px-2.5 py-1 text-sm">#${esc(player?.jersey !== "" && player?.jersey != null ? player.jersey : "—")}</span>
             <span class="font-display font-bold text-white border border-white/25 rounded-lg px-2.5 py-1 text-sm">${esc(player?.position || player?.posAbbr || "—")}</span>
