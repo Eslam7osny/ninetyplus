@@ -1,5 +1,5 @@
 import {
-  TOP5_LEAGUES, esc, formatLocalTime, getLeagueLeaders, getStandings, getUclKnockoutFixtures, leagueBySlug, localYYYYMMDDOfISO,
+  TOP5_LEAGUES, esc, formatLocalTime, getLeagueLeaders, getStandings, getUclKnockoutFixtures, leagueBySlug,
 } from "../api.js";
 import { getFavoriteClub, getSelectedLeague, setSelectedLeague } from "../store.js";
 import { leagueNameFor, leagueShortFor, t } from "../i18n.js";

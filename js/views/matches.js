@@ -4,7 +4,7 @@ import {
 } from "../api.js";
 import {
   getActiveFilter, getFavoriteClub, getSelectedDate, isStarred, setActiveFilter,
-  setFavoriteClub, setSelectedDate, toggleStar,
+  setFavoriteClub, setSelectedDate, toggleStar, tryManualRefresh,
 } from "../store.js";
 import { getLang, leagueNameFor, t } from "../i18n.js";
 
@@ -14,7 +14,8 @@ const FILTERS = ["All", "LIVE", "Upcoming", "Finished", "My Favorites"];
 const FILTER_KEY = { LIVE: "live", Upcoming: "upcoming", Finished: "finished" };
 
 export function mountMatches(root) {
-  let selectedDate = getSelectedDate() && parseYYYYMMDD(getSelectedDate()) ? getSelectedDate() : toYYYYMMDD();
+  const savedDate = getSelectedDate();
+  let selectedDate = savedDate && parseYYYYMMDD(savedDate) ? savedDate : toYYYYMMDD();
   let filter = FILTERS.includes(getActiveFilter()) ? getActiveFilter() : "All";
   let groups = []; // { league, data:{matches,effectiveDate,isFallback}|null, error }
   let loading = true;
@@ -30,10 +31,8 @@ export function mountMatches(root) {
   const todayStr = () => toYYYYMMDD(new Date());
   const allMatches = () => groups.flatMap((g) => g.data?.matches || []);
   const liveCount = () => allMatches().filter((m) => m.status === "live").length;
-  const isFavMatch = (m) => {
-    const fav = getFavoriteClub();
-    return !!fav && (String(m.home.id) === String(fav.id) || String(m.away.id) === String(fav.id));
-  };
+  const isFavMatch = (m, fav = getFavoriteClub()) =>
+    !!fav && (String(m.home.id) === String(fav.id) || String(m.away.id) === String(fav.id));
   const STATUS_ORDER = { live: 0, upcoming: 1, finished: 2 };
   const sortMatches = (list) => [...list].sort((a, b) => {
     const byStatus = (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3);
@@ -41,10 +40,10 @@ export function mountMatches(root) {
     const da = new Date(a.dateISO).getTime() || 0, db = new Date(b.dateISO).getTime() || 0;
     return a.status === "finished" ? db - da : da - db; // upcoming: earliest first; finished: most recent first
   });
-  const visibleInGroup = (g) => {
+  const visibleInGroup = (g, fav = getFavoriteClub()) => {
     const list = g.data?.matches || [];
     if (filter === "All") return sortMatches(list);
-    if (filter === "My Favorites") return sortMatches(list.filter((m) => isStarred(m.key) || isFavMatch(m)));
+    if (filter === "My Favorites") return sortMatches(list.filter((m) => isStarred(m.key) || isFavMatch(m, fav)));
     return sortMatches(list.filter((m) => m.status === FILTER_KEY[filter]));
   };
   const groupRank = (g) => {
@@ -53,13 +52,18 @@ export function mountMatches(root) {
     if (ms.some((m) => m.status === "upcoming")) return 1;
     return 2;
   };
-  const filterCounts = () => ({
-    All: allMatches().length,
-    LIVE: liveCount(),
-    Upcoming: allMatches().filter((m) => m.status === "upcoming").length,
-    Finished: allMatches().filter((m) => m.status === "finished").length,
-    "My Favorites": allMatches().filter((m) => isStarred(m.key) || isFavMatch(m)).length,
-  });
+  const filterCounts = () => {
+    const all = allMatches();
+    const fav = getFavoriteClub();
+    let live = 0, upcoming = 0, finished = 0, favourites = 0;
+    for (const m of all) {
+      if (m.status === "live") live++;
+      else if (m.status === "upcoming") upcoming++;
+      else if (m.status === "finished") finished++;
+      if (isStarred(m.key) || isFavMatch(m, fav)) favourites++;
+    }
+    return { All: all.length, LIVE: live, Upcoming: upcoming, Finished: finished, "My Favorites": favourites };
+  };
 
   // ---------- rendering ----------
   function dateStripHtml() {
@@ -167,8 +171,11 @@ export function mountMatches(root) {
         <button type="button" data-refresh class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">Retry</button>
       </div>`;
     }
+    // Compute each group's visible (filtered+sorted) rows once per render.
+    const favClub = getFavoriteClub();
+    const visibleByGroup = new Map(groups.map((g) => [g, visibleInGroup(g, favClub)]));
     const blocks = [...groups].sort((a, b) => groupRank(a) - groupRank(b)).map((g) => {
-      const visible = visibleInGroup(g);
+      const visible = visibleByGroup.get(g);
       const total = g.data?.matches?.length || 0;
       if (filter !== "All" && visible.length === 0) return "";
       const open = expanded.has(g.league.slug);
@@ -195,7 +202,7 @@ export function mountMatches(root) {
       </section>`;
     }).join("");
 
-    const anyVisible = groups.some((g) => visibleInGroup(g).length > 0);
+    const anyVisible = [...visibleByGroup.values()].some((v) => v.length > 0);
     if (!blocks || !anyVisible) {
       if (filter === "All" && blocks) {
         // Per-league cards already carry "No matches on <date>" + Show Nearest Matchday.
@@ -361,7 +368,7 @@ export function mountMatches(root) {
     if (e.target.closest("[data-today]")) { setDate(todayStr()); return; }
     const filterBtn = e.target.closest("[data-filter]");
     if (filterBtn) { filter = filterBtn.dataset.filter; setActiveFilter(filter); render(); return; }
-    if (e.target.closest("[data-refresh]")) { load(true, true); return; }
+    if (e.target.closest("[data-refresh]")) { if (tryManualRefresh()) load(true, true); return; }
     const nearestLeagueBtn = e.target.closest("[data-nearest-league]");
     if (nearestLeagueBtn) {
       const slug = nearestLeagueBtn.dataset.nearestLeague;

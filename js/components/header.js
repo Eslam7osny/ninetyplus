@@ -5,7 +5,7 @@ import { getTheme, setTheme } from "../store.js";
 
 const SOUND_ON_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>';
 const SOUND_OFF_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
-import { getFavoriteClub, setFavoriteClub, setSelectedDate } from "../store.js";
+import { getFavoriteClub, setFavoriteClub, setSelectedDate, tryManualRefresh } from "../store.js";
 
 function leagueNameOf(c) { return c?.leagueSlug ? leagueNameFor(c.leagueSlug) : (c?.leagueName || ""); }
 
@@ -158,7 +158,8 @@ export function renderHeader(root) {
     if (mySeq !== seq) return;
     // Union with clubs from loaded matches (covers Nations League / Friendlies + UCL extras).
     const clubPool = new Map(standingsClubs.map((c) => [`${c.leagueSlug}:${c.id}`, c]));
-    getLoadedMatches().forEach((m) => {
+    let loadedMatches = getLoadedMatches();
+    loadedMatches.forEach((m) => {
       for (const side of [m.home, m.away]) {
         const k = `${m.leagueSlug}:${side.id}`;
         if (side.id && !clubPool.has(k)) clubPool.set(k, { id: side.id, name: side.name, shortName: side.shortName, abbr: side.abbr, logo: side.logo, leagueSlug: m.leagueSlug, leagueName: m.leagueName });
@@ -180,14 +181,14 @@ export function renderHeader(root) {
         <span class="ml-auto text-[10px] font-display text-slate-500 shrink-0">${esc(c.abbr)}</span></button>`;
     });
     // From any view: if no matches are loaded yet (deep link), preload today's top-5 fixtures (cached).
-    if (!getLoadedMatches().length) {
+    if (!loadedMatches.length) {
       const today = toYYYYMMDD();
       const pre = await Promise.allSettled(TOP5_LEAGUES.map((l) => getExactScoreboard(l.slug, today)));
       if (mySeq !== seq) return;
       const preloaded = pre.flatMap((r) => (r.status === "fulfilled" ? r.value.matches : []));
-      if (preloaded.length) registerLoadedMatches(preloaded);
+      if (preloaded.length) { registerLoadedMatches(preloaded); loadedMatches = getLoadedMatches(); }
     }
-    const matchRows = getLoadedMatches()
+    const matchRows = loadedMatches
       .filter((m) => `${m.home.name} ${m.away.name} ${m.leagueName}`.toLowerCase().includes(ql))
       .slice(0, 6).map((m) => {
         actions.push(() => jumpToMatch(m));
@@ -223,7 +224,7 @@ export function renderHeader(root) {
     }
     if (playerRows.length < 6) {
       const scope = new Map();
-      getLoadedMatches().forEach((m) => {
+      loadedMatches.forEach((m) => {
         if (m.home.id) scope.set(`${m.leagueSlug}:${m.home.id}`, { leagueSlug: m.leagueSlug, teamId: m.home.id, teamName: m.home.name });
         if (m.away.id) scope.set(`${m.leagueSlug}:${m.away.id}`, { leagueSlug: m.leagueSlug, teamId: m.away.id, teamName: m.away.name });
       });
@@ -247,7 +248,7 @@ export function renderHeader(root) {
     setActive(actions.length ? 0 : -1);
   }
 
-  input.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => runSearch(input.value), 180); });
+  input.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => runSearch(input.value), 150); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setActive(Math.min(actions.length - 1, activeIdx + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(0, activeIdx - 1)); }
@@ -312,6 +313,7 @@ export function renderHeader(root) {
     if (btn.dataset.act === "open-search") openSearch();
     else if (btn.dataset.act === "open-drawer") document.body.classList.toggle("pp-drawer-open");
     else if (btn.dataset.act === "refresh") {
+      if (!tryManualRefresh()) return; // 3s cooldown — ignore rapid-click spam
       refreshIcon.classList.add("pp-spinning");
       window.dispatchEvent(new CustomEvent("pp:refresh"));
       setTimeout(() => refreshIcon.classList.remove("pp-spinning"), 1200);

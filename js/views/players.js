@@ -15,7 +15,9 @@ export function mountPlayersExplorer(root) {
   let leagueSlug = TOP5_LEAGUES.some((l) => l.slug === saved?.leagueSlug) ? saved.leagueSlug : "eng.1";
   let teamId = saved?.teamId || null;
   let teams = [];
+  let teamsById = new Map(); // O(1) club lookup by id (was teams.find per render)
   let players = [];
+  let searchTimer = null;
   let coach = null;
   let rosterNote = "";
   let search = "";
@@ -57,16 +59,17 @@ export function mountPlayersExplorer(root) {
     if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">${esc(t("players.loadingSquad"))}</p></div>`;
     if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.squadUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("players.squadUnavailableHint"))}</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
     const q = search.trim().toLowerCase();
+    // _q/_pos are precomputed once at roster load (no per-keystroke lowercasing/posGroup scans).
     const visible = players.filter((p) => {
-      if (posFilter !== "All" && posGroup(p) !== POS_KEY[posFilter]) return false;
-      return !q || p.name.toLowerCase().includes(q);
+      if (posFilter !== "All" && p._pos !== POS_KEY[posFilter]) return false;
+      return !q || p._q.includes(q);
     });
-    const team = teams.find((t) => String(t.id) === String(teamId));
+    const team = teamsById.get(String(teamId));
     if (!visible.length) {
       return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.noPlayers"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(q ? t("players.noPlayersMatch", { q: search }) : t("players.noPlayersFilter"))} ${esc(t("players.inSquad", { team: team?.name || "" }))}</p></div>`;
     }
     const cardFor = (p) => {
-      const g = Math.min(3, Math.max(0, posGroup(p)));
+      const g = p._g;
       const color = GROUP_COLORS[g];
       return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#00F0FF]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
         <span class="absolute -right-1 -top-3 font-display font-bold text-6xl text-white/[0.06] select-none pointer-events-none" aria-hidden="true">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : "")}</span>
@@ -94,7 +97,7 @@ export function mountPlayersExplorer(root) {
     const sections = SECTION_DEFS
       .filter((sec) => posFilter === "All" || POS_KEY[posFilter] === sec.key)
       .map((sec) => {
-        const list = visible.filter((p) => Math.min(3, Math.max(0, posGroup(p))) === sec.key);
+        const list = visible.filter((p) => p._g === sec.key);
         if (!list.length) return "";
         return `<section aria-label="${esc(t(sec.labelKey))}">
           <h3 class="flex items-center gap-2 font-display font-bold text-white tracking-wide mb-2.5"><span class="w-2 h-2 rounded-full" style="background:${GROUP_COLORS[sec.key]}"></span>${esc(t(sec.labelKey))}<span class="text-[10px] font-display text-slate-400 border border-white/15 rounded-full px-1.5 py-px">${list.length}</span></h3>
@@ -134,7 +137,10 @@ export function mountPlayersExplorer(root) {
     try {
       const data = await getTeamRoster(leagueSlug, teamId, { bypassCache: bypass });
       if (!mounted || mySeq !== seq) return;
-      players = data.players || [];
+      players = (data.players || []).map((p) => {
+        const pos = posGroup(p);
+        return { ...p, _q: p.name.toLowerCase(), _pos: pos, _g: Math.min(3, Math.max(0, pos)) };
+      });
       coach = data.coach || null;
       rosterNote = data.rosterNoteKey || "";
     } catch {
@@ -159,6 +165,7 @@ export function mountPlayersExplorer(root) {
       if (!mounted || mySeq !== seq) return;
       teams = [];
     }
+    teamsById = new Map(teams.map((t) => [String(t.id), t]));
     if (!mounted || mySeq !== seq) return;
     // Default straight to the Favorite Club when it belongs to this league.
     const fav = getFavoriteClub();
@@ -178,7 +185,7 @@ export function mountPlayersExplorer(root) {
       if (slug === leagueSlug) return;
       leagueSlug = slug;
       teamId = null;
-      teams = []; // never leave the previous league's clubs in the dropdown
+      teams = []; teamsById = new Map(); // never leave the previous league's clubs in the dropdown
       players = [];
       loadingTeams = true;
       setPlayersSelection(slug, null);
@@ -192,8 +199,9 @@ export function mountPlayersExplorer(root) {
   }, { signal: abort.signal });
   root.addEventListener("input", (e) => {
     if (e.target.id === "pp-players-search") {
-      search = e.target.value;
-      updateGrid();
+      search = e.target.value; // track immediately so shell re-renders keep the text…
+      clearTimeout(searchTimer); // …but debounce the expensive grid re-render
+      searchTimer = setTimeout(() => { if (mounted) updateGrid(); }, 150);
     }
   }, { signal: abort.signal });
   root.addEventListener("change", (e) => {
@@ -210,6 +218,7 @@ export function mountPlayersExplorer(root) {
   return function unmount() {
     mounted = false;
     abort.abort();
+    clearTimeout(searchTimer);
     seq += 1;
     teardownPlayerAvatars();
   };

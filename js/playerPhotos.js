@@ -9,6 +9,18 @@ const URL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const NONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 4500;
 const MAX_CONCURRENT = 4;
+const PHOTO_CACHE_MAX = 1000;
+/** Drop expired entries, then evict oldest-first until within the strict cap. */
+function prunePhotoCache(store) {
+  const now = Date.now();
+  for (const [k, e] of Object.entries(store)) {
+    if (!e || typeof e.ts !== "number" || now - e.ts > (e.v ? URL_TTL_MS : NONE_TTL_MS)) delete store[k];
+  }
+  const keys = Object.keys(store);
+  if (keys.length <= PHOTO_CACHE_MAX) return;
+  keys.sort((a, b) => (store[a]?.ts || 0) - (store[b]?.ts || 0));
+  for (const k of keys.slice(0, keys.length - PHOTO_CACHE_MAX)) delete store[k];
+}
 
 let cache = null; // { [key]: { v: string|null, ts: number } }
 function loadCache() {
@@ -17,10 +29,18 @@ function loadCache() {
     const raw = localStorage.getItem(CACHE_KEY);
     cache = raw ? JSON.parse(raw) : {};
     if (!cache || typeof cache !== "object") cache = {};
+    const before = Object.keys(cache).length;
+    prunePhotoCache(cache);
+    // Persist the prune immediately so an oversized legacy cache shrinks on
+    // first use instead of waiting for the next definitive photo resolution.
+    if (Object.keys(cache).length !== before) {
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch { /* quota/unavailable */ }
+    }
   } catch { cache = {}; }
   return cache;
 }
 function saveCache() {
+  prunePhotoCache(cache);
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
   } catch {
@@ -114,10 +134,6 @@ function tsdbRecordFailure() {
   }
 }
 function tsdbRecordSuccess() { tsdbConsecutiveFailures = 0; }
-/** Test/diagnostic peek at the breaker state. */
-export function getTheSportsDbCircuitState() {
-  return { open: tsdbCircuitOpen(), skipUntil: tsdbSkipUntil, consecutiveFailures: tsdbConsecutiveFailures };
-}
 async function fetchTheSportsDbJson(url) {
   if (tsdbCircuitOpen()) return null;
   let res = await fetchJsonResult(url);

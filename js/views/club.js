@@ -90,11 +90,12 @@ export function mountClub(root, leagueSlug, teamId) {
     if (!rosterData) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.rosterUnavailable"))}</p></section>`;
     const players = rosterData.players;
     if (!players.length) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.noPlayers"))}</p></section>`;
+    const identityName = teamIdentity().name || "";
     const sections = GROUPS.map((g) => {
       const list = players.filter((p) => groupOf(p) === g.key);
       if (!list.length) return "";
       const rows = list.map((p) => `<li class="flex items-center gap-3 py-2 border-b border-white/[0.05] last:border-b-0">
-        ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: teamIdentity().name || "" })}
+        ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: identityName })}
         ${p.flag ? `<img src="${esc(p.flag)}" alt="${esc(p.nationality || "")}" title="${esc(p.nationality || "")}" class="w-5 h-5 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
         <a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="text-sm text-white font-medium hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>
         <span class="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-slate-500">
@@ -105,7 +106,7 @@ export function mountClub(root, leagueSlug, teamId) {
       return `<div><h3 class="font-display font-bold text-white tracking-wide flex items-center gap-2">${esc(t(g.labelKey))}<span class="text-[10px] font-display text-slate-500 border border-white/12 rounded-full px-1.5 py-px">${list.length}</span></h3><ol class="list-none mt-2">${rows}</ol></div>`;
     }).join("");
     return `<div class="space-y-3.5">
-      ${rosterData.coach ? coachCardHtml(rosterData.coach, teamIdentity().name || "") : ""}
+      ${rosterData.coach ? coachCardHtml(rosterData.coach, identityName) : ""}
       ${rosterData.rosterNoteKey ? `<p class="text-xs text-slate-500">${esc(t(rosterData.rosterNoteKey))}</p>` : ""}
       <section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Squad roster">
         <div class="grid md:grid-cols-2 gap-x-8 gap-y-6">${sections}</div>
@@ -132,9 +133,12 @@ export function mountClub(root, leagueSlug, teamId) {
 
   function fixturesHtml() {
     if (!schedule) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.fixturesUnavailable"))}</p></section>`;
-    const finished = schedule.filter((m) => m.status === "finished");
-    const live = schedule.filter((m) => m.status === "live");
-    const upcoming = schedule.filter((m) => m.status === "upcoming");
+    const finished = [], live = [], upcoming = [];
+    for (const m of schedule) {
+      if (m.status === "finished") finished.push(m);
+      else if (m.status === "live") live.push(m);
+      else if (m.status === "upcoming") upcoming.push(m);
+    }
     const last5 = [...finished].reverse().slice(0, 5);
     const seenKeys = new Set(upcoming.map((m) => m.key));
     const next5 = [...upcoming, ...upcomingExtra.filter((m) => !seenKeys.has(m.key))].sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO)).slice(0, 5);

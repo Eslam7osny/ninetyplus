@@ -53,7 +53,25 @@ const CACHE_PREFIX = "pp_cache_v4:"; // v4: security pass — orphan pre-sanitiz
 const memoryCache = new Map(); // fast path: 0ms reads, no repeated JSON.parse
 const inFlight = new Map(); // URL -> pending Promise (dedupes concurrent identical requests)
 const FETCH_TIMEOUT_MS = 10000;
-const MEMORY_CACHE_MAX = 500;
+// Bounded caches: strict entry caps with oldest-first eviction so weeks of
+// browsing can never grow storage without limit or trip QuotaExceededError.
+const MEMORY_CACHE_MAX = 80;
+const SESSION_CACHE_MAX = 80;
+/** Evict oldest (by stored ts) session entries until at most `limit` remain. */
+function pruneSessionCache(limit = SESSION_CACHE_MAX) {
+  try {
+    const keys = Object.keys(sessionStorage).filter((k) => k.startsWith(CACHE_PREFIX));
+    if (keys.length <= limit) return;
+    const stamped = keys.map((k) => {
+      let ts = 0;
+      try { ts = JSON.parse(sessionStorage.getItem(k))?.ts || 0; } catch { /* unreadable = oldest */ }
+      return { k, ts };
+    }).sort((a, b) => a.ts - b.ts);
+    for (const { k } of stamped.slice(0, keys.length - limit)) {
+      try { sessionStorage.removeItem(k); } catch { /* noop */ }
+    }
+  } catch { /* storage unavailable */ }
+}
 // Purge pre-fix (v1/v2) entries once — v1 was keyed without the date in some paths.
 try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:") || k.startsWith("pp_cache_v2:") || k.startsWith("pp_cache_v3:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
 // Purge cached entries for leagues no longer in LEAGUES (stale defaults from
@@ -63,37 +81,52 @@ try {
     .filter((k) => k.startsWith(CACHE_PREFIX) && isUnsupportedLeagueUrl(k.slice(CACHE_PREFIX.length)))
     .forEach((k) => sessionStorage.removeItem(k));
 } catch { /* noop */ }
+// Bound leftovers from previous sessions (older builds had no strict cap).
+pruneSessionCache(SESSION_CACHE_MAX);
+function memoryInsert(url, entry) {
+  memoryCache.delete(url); // re-insertion moves the entry to the MRU end (LRU)
+  while (memoryCache.size >= MEMORY_CACHE_MAX) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest === undefined) break;
+    memoryCache.delete(oldest);
+  }
+  memoryCache.set(url, entry);
+}
 function cacheGet(url) {
   const mem = memoryCache.get(url);
   if (mem) {
     if (Date.now() - mem.ts > CACHE_TTL_MS) memoryCache.delete(url);
-    else return mem.data;
+    else { memoryCache.delete(url); memoryCache.set(url, mem); return mem.data; }
   }
   try {
     const raw = sessionStorage.getItem(CACHE_PREFIX + url);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Date.now() - parsed.ts > CACHE_TTL_MS) return null;
-      memoryCache.set(url, parsed); // warm the fast path for next reads
+      memoryInsert(url, parsed); // warm the fast path for next reads
       return parsed.data;
     }
   } catch { /* storage unavailable */ }
   return null;
 }
 function cacheSet(url, data) {
-  if (memoryCache.size >= MEMORY_CACHE_MAX) {
-    const oldest = memoryCache.keys().next().value;
-    if (oldest !== undefined) memoryCache.delete(oldest);
-  }
-  memoryCache.set(url, { ts: Date.now(), data });
-  try { sessionStorage.setItem(CACHE_PREFIX + url, JSON.stringify({ ts: Date.now(), data })); } catch { /* quota / private mode */ }
-}
-export function clearApiCache() {
-  memoryCache.clear();
-  inFlight.clear();
+  const entry = { ts: Date.now(), data };
+  memoryInsert(url, entry);
   try {
-    Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache")).forEach((k) => sessionStorage.removeItem(k));
-  } catch { /* noop */ }
+    const key = CACHE_PREFIX + url;
+    const payload = JSON.stringify(entry);
+    try {
+      sessionStorage.setItem(key, payload);
+    } catch {
+      // Quota: drop the oldest entries, then retry once. If it still fails
+      // (private mode), the in-memory cache above keeps serving this session.
+      pruneSessionCache(Math.max(0, SESSION_CACHE_MAX - 20));
+      sessionStorage.setItem(key, payload);
+    }
+    if (Object.keys(sessionStorage).filter((k) => k.startsWith(CACHE_PREFIX)).length > SESSION_CACHE_MAX) {
+      pruneSessionCache(SESSION_CACHE_MAX);
+    }
+  } catch { /* quota / private mode */ }
 }
 
 export async function fetchJson(url, { bypassCache = false, signal } = {}) {
@@ -150,17 +183,9 @@ export function formatLocalTime(iso) {
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(dateLocale() ? [dateLocale()] : [], { hour: "numeric", minute: "2-digit", hour12: true });
 }
-export function formatDayLabel(yyyymmdd) {
-  const d = parseYYYYMMDD(yyyymmdd);
-  return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short" }).format(d) : "—";
-}
 export function formatDateLabel(yyyymmdd) {
   const d = parseYYYYMMDD(yyyymmdd);
   return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short", month: "short", day: "numeric" }).format(d) : "—";
-}
-export function formatLongDate(yyyymmdd) {
-  const d = parseYYYYMMDD(yyyymmdd);
-  return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(d) : "—";
 }
 export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -389,6 +414,16 @@ export function getPlayerHeadshotUrl(athlete) {
 // ---------- Current head coach via Wikidata (ESPN coach lists are stale) ----------
 const COACH_CACHE_KEY = "pp_club_coaches_v1";
 const COACH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const COACH_CACHE_MAX = 200;
+function pruneCoachCache(cache) {
+  const now = Date.now();
+  const keys = Object.keys(cache);
+  for (const k of keys) if (!cache[k] || now - (cache[k].ts || 0) > COACH_CACHE_TTL_MS) delete cache[k];
+  const live = Object.keys(cache);
+  if (live.length <= COACH_CACHE_MAX) return;
+  live.sort((a, b) => (cache[a]?.ts || 0) - (cache[b]?.ts || 0)); // oldest first
+  for (const k of live.slice(0, live.length - COACH_CACHE_MAX)) delete cache[k];
+}
 const WD_HEADERS = { "Api-User-Agent": "NinetyPlus/1.0 (head coach lookup; contact: dev@example.com)" };
 async function wdFetchJson(params) {
   const controller = new AbortController();
@@ -408,11 +443,23 @@ function loadCoachCache() {
   try {
     const raw = localStorage.getItem(COACH_CACHE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    pruneCoachCache(parsed);
+    return parsed;
   } catch { return {}; }
 }
 function saveCoachCache(cache) {
-  try { localStorage.setItem(COACH_CACHE_KEY, JSON.stringify(cache)); } catch { /* quota/unavailable */ }
+  pruneCoachCache(cache);
+  try {
+    localStorage.setItem(COACH_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Quota: drop the oldest half and retry once; never break the caller.
+    try {
+      const keys = Object.keys(cache).sort((a, b) => (cache[a]?.ts || 0) - (cache[b]?.ts || 0));
+      for (const k of keys.slice(0, Math.floor(keys.length / 2))) delete cache[k];
+      localStorage.setItem(COACH_CACHE_KEY, JSON.stringify(cache));
+    } catch { /* quota/unavailable */ }
+  }
 }
 /**
  * Current head coach for a club from Wikidata property P286 (head coach):

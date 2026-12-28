@@ -17,25 +17,65 @@ function write(key, value) {
 export const emit = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 // Favorite club: { id, name, logo, abbr, leagueSlug, leagueName }
+// Parsed once and cached in memory (was a localStorage read + JSON.parse on
+// every call — matches rows/banner/sidebar check it many times per render).
+let favCache = undefined; // undefined = not loaded yet
 export function getFavoriteClub() {
-  const club = read(FAV_KEY, null);
-  if (!club || typeof club !== "object") return null;
-  return { ...club, logo: safeHttpsUrl(club.logo || "") };
+  if (favCache === undefined) {
+    const club = read(FAV_KEY, null);
+    favCache = club && typeof club === "object" ? { ...club, logo: safeHttpsUrl(club.logo || "") } : null;
+  }
+  return favCache ? { ...favCache } : null;
 }
 export function setFavoriteClub(club) {
-  if (club) write(FAV_KEY, { ...club, logo: safeHttpsUrl(club.logo || "") }); else { try { localStorage.removeItem(FAV_KEY); } catch { /* noop */ } }
+  favCache = club ? { ...club, logo: safeHttpsUrl(club.logo || "") } : null;
+  if (club) write(FAV_KEY, favCache); else { try { localStorage.removeItem(FAV_KEY); } catch { /* noop */ } }
   emit("pp:favorite-changed", { club });
 }
 
-// Starred matches: array of "leagueSlug:eventId" keys
-export function getStarred() { const v = read(STAR_KEY, []); return Array.isArray(v) ? v : []; }
-export function isStarred(key) { return getStarred().includes(key); }
+// Starred matches: "leagueSlug:eventId" keys, kept as an in-memory Set for
+// O(1) isStarred() lookups (was read+parse+Array.includes on every call).
+const STARRED_MAX = 500;
+let starredSet = null; // null = not loaded yet
+function loadStarredSet() {
+  if (!starredSet) {
+    const v = read(STAR_KEY, []);
+    starredSet = new Set(Array.isArray(v) ? v.filter((k) => typeof k === "string") : []);
+  }
+  return starredSet;
+}
+export function getStarred() { return [...loadStarredSet()]; }
+export function isStarred(key) { return loadStarredSet().has(key); }
 export function toggleStar(key) {
-  const list = getStarred();
-  const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
-  write(STAR_KEY, next);
-  emit("pp:starred-changed", { key, starred: next.includes(key), starredList: next });
-  return next.includes(key);
+  const set = loadStarredSet();
+  const starred = !set.has(key);
+  if (starred) {
+    set.add(key);
+    while (set.size > STARRED_MAX) set.delete(set.values().next().value); // evict oldest
+  } else {
+    set.delete(key);
+  }
+  const next = [...set];
+  write(STAR_KEY, next); // write() swallows quota errors — in-memory Set stays correct
+  emit("pp:starred-changed", { key, starred, starredList: next });
+  return starred;
+}
+
+// Cross-tab edits invalidate the in-memory caches on next read.
+try {
+  window.addEventListener("storage", (e) => {
+    if (e.key === FAV_KEY) favCache = undefined;
+    if (e.key === STAR_KEY) starredSet = null;
+  });
+} catch { /* non-browser env */ }
+
+// Manual "Refresh Live Data" cooldown: rapid clicks must not spam requests.
+const REFRESH_COOLDOWN_MS = 3000;
+let lastManualRefreshAt = 0;
+export function tryManualRefresh(now = Date.now()) {
+  if (now - lastManualRefreshAt < REFRESH_COOLDOWN_MS) return false;
+  lastManualRefreshAt = now;
+  return true;
 }
 
 export function getSidebarCollapsed() { return read(COLLAPSED_KEY, false) === true; }

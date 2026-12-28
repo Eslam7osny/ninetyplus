@@ -95,7 +95,11 @@ export function initGoalToasts() {
       if (!m?.key) continue;
       const prev = prevScores.get(m.key);
       const cur = { home: m.home?.score ?? null, away: m.away?.score ?? null };
-      if (!prev) { prevScores.set(m.key, cur); continue; }
+      if (!prev) {
+        prevScores.set(m.key, cur);
+        if (prevScores.size > 500) prevScores.delete(prevScores.keys().next().value); // bound memory
+        continue;
+      }
       const homeUp = cur.home !== null && prev.home !== null && cur.home > prev.home;
       const awayUp = cur.away !== null && prev.away !== null && cur.away > prev.away;
       prevScores.set(m.key, cur);

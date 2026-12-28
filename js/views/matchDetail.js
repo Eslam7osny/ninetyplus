@@ -1,7 +1,7 @@
 import {
   esc, formatDateLabel, formatLocalTime, getMatchSummary, localYYYYMMDDOfISO, registerLoadedMatches,
 } from "../api.js";
-import { isStarred, toggleStar } from "../store.js";
+import { isStarred, toggleStar, tryManualRefresh } from "../store.js";
 import { createPitch } from "../components/svgPitch.js";
 import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 import { leagueNameFor, t } from "../i18n.js";
@@ -414,7 +414,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
       }
       return;
     }
-    if (e.target.closest("[data-refresh-detail]")) { load(true, true); return; }
+    if (e.target.closest("[data-refresh-detail]")) { if (tryManualRefresh()) load(true, true); return; }
     if (e.target.closest("[data-retry-summary]")) { load(true); return; }
     if (e.target.closest("[data-star-detail]")) { toggleStar(matchKey); }
   }, { signal: abort.signal });
