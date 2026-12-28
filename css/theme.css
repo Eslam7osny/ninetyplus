@@ -1,4 +1,4 @@
-:root {
+:root, html[data-theme="dark"] {
   --pp-base: #07090F;
   --pp-surface: #0E1320;
   --pp-cyan: #00F0FF;
@@ -7,11 +7,32 @@
   --pp-live: #FF2E63;
   --pp-emerald: #10B981;
   --pp-border: rgba(255, 255, 255, 0.08);
+  --pp-card: linear-gradient(160deg, rgba(22, 30, 48, 0.82), rgba(13, 18, 31, 0.78));
+  --pp-strong: linear-gradient(160deg, rgba(20, 27, 45, 0.92), rgba(14, 19, 32, 0.88));
+  --pp-text: #E6EAF2;
+  --pp-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
   color-scheme: dark;
+}
+html[data-theme="light"] {
+  --pp-base: #F4F7FB;
+  --pp-surface: #FFFFFF;
+  --pp-cyan: #0E7490;
+  --pp-violet: #6D28D9;
+  --pp-fuchsia: #BE185D;
+  --pp-live: #E11D48;
+  --pp-emerald: #059669;
+  --pp-border: #E2E8F0;
+  --pp-card: #FFFFFF;
+  --pp-strong: rgba(255, 255, 255, 0.94);
+  --pp-text: #0F172A;
+  --pp-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  color-scheme: light;
 }
 * { -webkit-tap-highlight-color: transparent; }
 html, body { background: var(--pp-base); }
-body { font-family: "Space Grotesk", system-ui, sans-serif; color: #E6EAF2; }
+body { font-family: "Space Grotesk", system-ui, sans-serif; color: var(--pp-text); }
+html[dir="rtl"] body { font-family: "Cairo", "Space Grotesk", system-ui, sans-serif; }
+.pp-ltr { direction: ltr; unicode-bidi: isolate; }
 .font-display { font-family: "Chakra Petch", "Space Grotesk", sans-serif; }
 
 /* Ambient pitch glow — court lines feel, kept quiet so data stays loud */
@@ -26,13 +47,13 @@ body { font-family: "Space Grotesk", system-ui, sans-serif; color: #E6EAF2; }
    grids — match/player/news cards). Blur is reserved for .glass-strong
    chrome only: sidebar, header, omnibox/modals. */
 .glass {
-  background: linear-gradient(160deg, rgba(22, 30, 48, 0.82), rgba(13, 18, 31, 0.78));
+  background: var(--pp-card);
   border: 1px solid var(--pp-border);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: var(--pp-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 img { content-visibility: auto; }
 .glass-strong {
-  background: linear-gradient(160deg, rgba(20, 27, 45, 0.92), rgba(14, 19, 32, 0.88));
+  background: var(--pp-strong);
   border: 1px solid var(--pp-border);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
 }
@@ -65,7 +86,20 @@ img { content-visibility: auto; }
   body.pp-collapsed .pp-nav-item { justify-content: center; padding-left: .5rem; padding-right: .5rem; }
   aside.pp-sidebar { width: 268px; transition: width .25s ease; }
   body.pp-collapsed aside.pp-sidebar { width: 76px; }
+  /* Collapse toggle: NEVER hidden by the collapsed state (it must not carry
+     .pp-side-label). Expanded: pushed to the inline-end edge (ms-auto).
+     Collapsed: header stacks and the toggle centers under the pulse mark,
+     remaining visible and clickable to re-expand. */
+  body.pp-collapsed .pp-side-header { flex-direction: column; justify-content: center; height: auto; min-height: 4rem; padding-top: .75rem; padding-bottom: .75rem; gap: .5rem; }
+  body.pp-collapsed .pp-collapse-toggle { margin-inline-start: 0; margin-inline-end: 0; align-self: center; }
 }
+/* Collapse chevron: base icon points left ("<<", collapse in LTR).
+   Collapsed LTR flips to ">>"; RTL mirrors both states. */
+.pp-collapse-toggle { flex-shrink: 0; }
+.pp-collapse-toggle svg { display: block; transition: transform .25s ease; }
+body.pp-collapsed .pp-collapse-toggle svg { transform: rotate(180deg); }
+html[dir="rtl"] .pp-collapse-toggle svg { transform: rotate(180deg); }
+html[dir="rtl"] body.pp-collapsed .pp-collapse-toggle svg { transform: rotate(0deg); }
 /* Mobile drawer */
 aside.pp-sidebar { transition: transform .28s ease, width .25s ease; }
 @media (max-width: 1023.98px) {
@@ -99,6 +133,23 @@ input[type="date"] { color-scheme: dark; }
 }
 mark.pp-hl { background: rgba(0,240,255,.22); color: inherit; border-radius: 3px; padding: 0 1px; }
 
+/* Match Center detail tabs (sticky under the 64px app header) */
+.pp-detail-tab {
+  border: 1px solid transparent; border-radius: .75rem; padding: .5rem .35rem;
+  font-family: "Chakra Petch", "Space Grotesk", sans-serif; font-size: 12px; font-weight: 600;
+  color: var(--pp-text); opacity: .72; background: transparent; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity .15s ease, background .15s ease, box-shadow .15s ease;
+}
+html[dir="rtl"] .pp-detail-tab { font-family: "Cairo", "Space Grotesk", sans-serif; }
+@media (min-width: 640px) { .pp-detail-tab { font-size: 14px; padding: .55rem .75rem; } }
+.pp-detail-tab:hover { opacity: 1; background: color-mix(in srgb, var(--pp-cyan) 12%, transparent); }
+.pp-detail-tab[aria-selected="true"] {
+  opacity: 1; color: #04121A; border-color: rgba(0, 240, 255, 0.5);
+  background: linear-gradient(90deg, #00F0FF, #10B981);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
 }
@@ -112,6 +163,40 @@ mark.pp-hl { background: rgba(0,240,255,.22); color: inherit; border-radius: 3px
   print-color-adjust: exact; -webkit-print-color-adjust: exact;
 }
 .pp-cyber-card img { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+/* ---- Light theme ("Cyber Daylight") utility overrides ---- */
+html[data-theme="light"] .text-white { color: #0F172A !important; }
+html[data-theme="light"] .text-slate-100 { color: #1E293B !important; }
+html[data-theme="light"] .text-slate-200 { color: #334155 !important; }
+html[data-theme="light"] .text-slate-300 { color: #475569 !important; }
+html[data-theme="light"] .text-slate-400 { color: #64748B !important; }
+html[data-theme="light"] .text-slate-500 { color: #64748B !important; }
+html[data-theme="light"] .text-slate-600 { color: #94A3B8 !important; }
+html[data-theme="light"] [class*="border-white/"] { border-color: #E2E8F0 !important; }
+html[data-theme="light"] [class*="bg-white/"] { background-color: rgba(15, 23, 42, 0.045) !important; }
+html[data-theme="light"] [class*="bg-[#0E1320]"] { background-color: #FFFFFF !important; color: #0F172A; }
+html[data-theme="light"] select option { background: #FFFFFF; color: #0F172A; }
+html[data-theme="light"] input::placeholder { color: #94A3B8; }
+html[data-theme="light"] .pp-skeleton {
+  background: linear-gradient(100deg, rgba(15, 23, 42, 0.05) 40%, rgba(15, 23, 42, 0.13) 50%, rgba(15, 23, 42, 0.05) 60%);
+  background-size: 200% 100%;
+}
+html[data-theme="light"] .pp-ambient::before { opacity: 0.45; }
+html[data-theme="light"] .pp-pitch-svg text { fill: #1E293B; }
+html[data-theme="light"] .pp-pitch-svg line, html[data-theme="light"] .pp-pitch-svg circle { stroke: #94A3B8; }
+html[data-theme="light"] .brand-gradient { background: linear-gradient(92deg, #0E7490, #6D28D9 55%, #BE185D); -webkit-background-clip: text; background-clip: text; }
+
+/* ---- RTL mirroring ---- */
+html[dir="rtl"] aside.pp-sidebar { left: auto; right: 0; }
+@media (min-width: 1024px) {
+  html[dir="rtl"] #app-shell { padding-left: 0; padding-right: 268px; }
+  html[dir="rtl"] body.pp-collapsed #app-shell { padding-left: 0; padding-right: 76px; }
+}
+@media (max-width: 1023.98px) {
+  html[dir="rtl"] aside.pp-sidebar { transform: translateX(105%); }
+  html[dir="rtl"] body.pp-drawer-open aside.pp-sidebar { transform: translateX(0); }
+}
+html[dir="rtl"] #pp-goal-toasts { left: 1rem; right: auto; }
+
 @media print {
   aside, header { display: none !important; }
   /* Printing a Cyber Card: only the card (appended to <body>, outside the shell) prints */

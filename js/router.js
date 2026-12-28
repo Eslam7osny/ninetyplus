@@ -1,4 +1,5 @@
 import { esc } from "./api.js";
+import { t } from "./i18n.js";
 import { mountMatches } from "./views/matches.js";
 import { mountMatchDetail } from "./views/matchDetail.js";
 import { mountStandings } from "./views/standings.js";
@@ -26,10 +27,10 @@ function parseRoute() {
 
 function placeholderHtml(title, eyebrow, text) {
   return `<section class="glass rounded-2xl px-5 py-12 text-center pp-enter max-w-xl mx-auto mt-6">
-    <p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#00F0FF]">${esc(eyebrow)}</p>
+    ${eyebrow ? `<p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#00F0FF]">${esc(eyebrow)}</p>` : ""}
     <h2 class="font-display font-bold text-white text-2xl mt-2">${esc(title)}</h2>
     <p class="text-sm text-slate-400 mt-2 leading-relaxed">${esc(text)}</p>
-    <a href="#matches" class="inline-block mt-5 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110 transition">Back to Matches Hub</a>
+    <a href="#matches" class="inline-block mt-5 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110 transition">${esc(t("notFound.back"))}</a>
   </section>`;
 }
 
@@ -53,7 +54,7 @@ export function startRouter(viewRoot) {
       if (leagueSlug && eventId) {
         cleanup = mountMatchDetail(viewRoot, leagueSlug, eventId) || null;
       } else {
-        viewRoot.innerHTML = placeholderHtml("Match not found", "Match Center", "This match link is incomplete. Head back to the Matches Hub and open a fixture from there.");
+        viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.match"));
       }
     } else if (route === "players") {
       cleanup = mountPlayersExplorer(viewRoot) || null;
@@ -66,7 +67,7 @@ export function startRouter(viewRoot) {
       if (leagueSlug && clubTeamId && playerId) {
         cleanup = mountPlayerProfile(viewRoot, leagueSlug, clubTeamId, playerId) || null;
       } else {
-        viewRoot.innerHTML = placeholderHtml("Player not found", "Player Profile", "This player link is incomplete. Head back to the Players Explorer and open a player from there.");
+        viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.player"));
       }
     } else if (route === "standings") {
       cleanup = mountStandings(viewRoot) || null;
@@ -76,7 +77,7 @@ export function startRouter(viewRoot) {
       if (leagueSlug && clubTeamId) {
         cleanup = mountClub(viewRoot, leagueSlug, clubTeamId) || null;
       } else {
-        viewRoot.innerHTML = placeholderHtml("Club not found", "Club Hub", "This club link is incomplete. Head back to the Matches Hub and open a club from there.");
+        viewRoot.innerHTML = placeholderHtml(t("notFound.title"), "", t("notFound.club"));
       }
     } else {
       const p = PLACEHOLDERS[route];

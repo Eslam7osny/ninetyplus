@@ -1,8 +1,8 @@
-# PitchPulse — Project Instructions
+# NinetyPlus — Project Instructions
 
 ## Overview
 
-PitchPulse is a Zero-Backend, client-side Single-Page Application (SPA) for live football tracking and analytics (Sofascore / FotMob experience) powered exclusively by ESPN Public JSON APIs. Ready for static hosting on GitHub Pages or Netlify.
+NinetyPlus is a Zero-Backend, client-side Single-Page Application (SPA) for live football tracking and analytics (Sofascore / FotMob experience) powered exclusively by ESPN Public JSON APIs. Ready for static hosting on GitHub Pages or Netlify.
 
 ## Tech Stack & Architecture
 

@@ -6,6 +6,9 @@ import {
   getActiveFilter, getFavoriteClub, getSelectedDate, isStarred, setActiveFilter,
   setFavoriteClub, setSelectedDate, toggleStar,
 } from "../store.js";
+import { getLang, leagueNameFor, t } from "../i18n.js";
+
+const FILTER_LABEL_KEYS = { All: "matches.all", LIVE: "matches.live", Upcoming: "matches.upcoming", Finished: "matches.finished", "My Favorites": "matches.favourites" };
 
 const FILTERS = ["All", "LIVE", "Upcoming", "Finished", "My Favorites"];
 const FILTER_KEY = { LIVE: "live", Upcoming: "upcoming", Finished: "finished" };
@@ -67,12 +70,13 @@ export function mountMatches(root) {
       const ds = toYYYYMMDD(d);
       const isSel = ds === selectedDate;
       const isToday = ds === todayStr();
-      const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(d);
-      const month = new Intl.DateTimeFormat(undefined, { month: "short" }).format(d);
+      const loc = getLang() === "ar" ? "ar-EG-u-nu-latn" : undefined;
+      const weekday = new Intl.DateTimeFormat(loc, { weekday: "short" }).format(d);
+      const month = new Intl.DateTimeFormat(loc, { month: "short" }).format(d);
       cells.push(`<button type="button" data-date="${ds}" aria-pressed="${isSel}" class="shrink-0 w-[62px] rounded-xl px-1 py-2 text-center border transition ${isSel ? "bg-[rgba(0,240,255,0.12)] border-[#00F0FF]/50 text-white" : "border-white/[0.07] text-slate-400 hover:text-white hover:bg-white/[0.04]"}">
         <span class="block text-[10px] font-display uppercase tracking-wider ${isSel ? "text-[#00F0FF]" : "text-slate-500"}">${weekday}</span>
         <span class="block font-display font-bold text-lg leading-tight">${d.getDate()}</span>
-        <span class="block text-[10px] text-slate-500">${month}${isToday ? ' · <span class="text-[#10B981] font-semibold">Today</span>' : ""}</span>
+        <span class="block text-[10px] text-slate-500">${month}${isToday ? ` · <span class="text-[#10B981] font-semibold">${esc(t("common.today"))}</span>` : ""}</span>
       </button>`);
     }
     return cells.join("");
@@ -88,28 +92,28 @@ export function mountMatches(root) {
       <div class="flex items-center gap-2 overflow-x-auto pp-no-scrollbar pb-1" role="group" aria-label="Choose date">
         ${dateStripHtml()}
         <label class="shrink-0 ml-1 flex flex-col gap-1">
-          <span class="text-[10px] font-display uppercase tracking-wider text-slate-500 pl-1">Calendar</span>
+          <span class="text-[10px] font-display uppercase tracking-wider text-slate-500 pl-1">${esc(t("matches.calendar"))}</span>
           <input id="pp-cal" type="date" value="${calValue}" class="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50" aria-label="Pick a date">
         </label>
-        ${selectedDate !== todayStr() ? `<button type="button" data-today class="shrink-0 self-end rounded-xl px-3 py-2.5 text-sm font-semibold border border-[#10B981]/40 text-[#10B981] hover:bg-[#10B981]/10 transition">Today</button>` : ""}
+        ${selectedDate !== todayStr() ? `<button type="button" data-today class="shrink-0 self-end rounded-xl px-3 py-2.5 text-sm font-semibold border border-[#10B981]/40 text-[#10B981] hover:bg-[#10B981]/10 transition">${esc(t("common.today"))}</button>` : ""}
       </div>
       <div class="flex flex-wrap items-center gap-2 mt-3">
         ${FILTERS.map((f) => `<button type="button" data-filter="${esc(f)}" aria-pressed="${filter === f}" class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${filter === f ? (f === "LIVE" ? "bg-[#FF2E63] border-[#FF2E63] text-white" : "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold") : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}">
-          ${f === "LIVE" && counts.LIVE ? '<span class="live-dot w-1.5 h-1.5 rounded-full bg-white"></span>' : ""}${esc(f)}
+          ${f === "LIVE" && counts.LIVE ? '<span class="live-dot w-1.5 h-1.5 rounded-full bg-white"></span>' : ""}${esc(t(FILTER_LABEL_KEYS[f] || f))}
           <span class="text-[11px] font-display ${filter === f ? "opacity-80" : "text-slate-500"}">${counts[f] ?? 0}</span>
         </button>`).join("")}
         <span class="ml-auto flex items-center gap-3">
-          ${anyEmptyLeague ? `<button type="button" data-nearest-all class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition" title="Load the nearest real matchday for leagues with no matches on this date">Show Nearest Matchday</button>` : ""}
+          ${anyEmptyLeague ? `<button type="button" data-nearest-all class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition" title="${esc(t("matches.nearestBtn"))}">${esc(t("matches.nearestBtn"))}</button>` : ""}
           <span id="pp-pulse-chip" class="${liveCount() ? "flex" : "hidden"} items-center gap-2 text-xs font-display text-slate-300 border border-[#FF2E63]/35 rounded-full px-2.5 py-1">
-            <span class="live-dot w-1.5 h-1.5 rounded-full"></span><span>Live Pulse · <span id="pp-pulse-label">60s</span></span>
+            <span class="live-dot w-1.5 h-1.5 rounded-full"></span><span>${esc(t("matches.livePulse"))} · <span id="pp-pulse-label" class="pp-ltr">60s</span></span>
           </span>
           <button type="button" data-refresh class="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#00F0FF]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
             <svg class="${loading ? "pp-spinning" : ""}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
-            Refresh Live Data
+            ${esc(t("header.refresh"))}
           </button>
         </span>
       </div>
-      <p class="text-xs text-slate-500 mt-2.5">Showing matches on <span class="text-slate-300 font-medium">${esc(formatDateLabel(selectedDate))}</span> only${anyNearest ? ' · <span class="text-amber-300">nearest-matchday</span> fixtures are badged with their real date on every row' : ""} · times in your local timezone</p>
+      <p class="text-xs text-slate-500 mt-2.5">${esc(t("matches.showingOn", { date: formatDateLabel(selectedDate) }))}${anyNearest ? ` · <span class="text-amber-300">${esc(t("matches.nearestNote"))}</span>` : ""} · ${esc(t("matches.timesNote"))}</p>
     </div>`;
   }
 
@@ -130,13 +134,13 @@ export function mountMatches(root) {
   function matchRow(m, isNearest = false) {
     const starred = isStarred(m.key);
     let timeHtml;
-    if (m.status === "live") timeHtml = `<span class="flex items-center gap-1.5 text-[#FF2E63] font-display font-bold text-sm"><span class="live-dot w-1.5 h-1.5 rounded-full shrink-0"></span>${esc(m.displayClock || "LIVE")}</span><span class="block text-[10px] text-slate-500 mt-0.5">Live</span>`;
+    if (m.status === "live") timeHtml = `<span class="flex items-center gap-1.5 text-[#FF2E63] font-display font-bold text-sm"><span class="live-dot w-1.5 h-1.5 rounded-full shrink-0"></span><span class="pp-ltr">${esc(m.displayClock || "LIVE")}</span></span><span class="block text-[10px] text-slate-500 mt-0.5">${esc(t("matches.live"))}</span>`;
     else if (m.status === "finished") timeHtml = `<span class="font-display font-semibold text-slate-300 text-sm">${esc(m.statusDetail)}</span><span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatLocalTime(m.dateISO))}</span>`;
     else timeHtml = `<span class="font-display font-semibold text-white text-sm">${esc(formatLocalTime(m.dateISO))}</span>${isNearest ? "" : `<span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || selectedDate))}</span>`}`;
     const score = /cancel|postpon/i.test(m.statusDetail || "")
       ? `<span class="font-display text-slate-600 text-sm font-bold">—</span>`
       : m.status === "upcoming"
-      ? `<span class="font-display text-slate-600 text-sm font-bold">VS</span>`
+      ? `<span class="font-display text-slate-600 text-sm font-bold">${esc(t("common.vs"))}</span>`
       : `<span class="font-display font-bold text-lg sm:text-xl ${m.status === "live" ? "text-[#FF2E63]" : "text-white"}">${m.home.score ?? 0}<span class="text-slate-600 mx-1">–</span>${m.away.score ?? 0}</span>`;
     const actualDate = localYYYYMMDDOfISO(m.dateISO) || "";
     const actualBadge = isNearest ? `<span class="mt-1 inline-block text-[9px] font-display font-bold text-amber-300 border border-amber-300/40 rounded px-1 py-px whitespace-nowrap" title="Actual match date (nearest matchday)">${esc(formatDateLabel(actualDate))}</span>` : "";
@@ -144,7 +148,7 @@ export function mountMatches(root) {
       <div class="w-[52px] sm:w-[84px] shrink-0">${timeHtml}${actualBadge}</div>
       <div class="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-3 min-w-0">
         ${teamCell(m, "home")}
-        <div class="min-w-[42px] sm:min-w-[64px] text-center">${score}</div>
+        <div class="min-w-[42px] sm:min-w-[64px] text-center pp-ltr">${score}</div>
         ${teamCell(m, "away")}
       </div>
       <span class="hidden xl:block w-44 shrink-0 text-right text-[11px] text-slate-500 truncate" title="${esc(m.venue)}">${esc(m.venue)}</span>
@@ -169,23 +173,23 @@ export function mountMatches(root) {
       if (filter !== "All" && visible.length === 0) return "";
       const open = expanded.has(g.league.slug);
       const liveN = (g.data?.matches || []).filter((m) => m.status === "live").length;
-      const fallbackBadge = g.data?.isFallback ? `<span class="text-[10px] font-display font-semibold text-amber-300 border border-amber-300/30 rounded-full px-2 py-0.5 shrink-0" title="No matches on the selected date — showing nearest matchday">Nearest · ${esc(formatDateLabel(g.data.effectiveDate))}</span>` : "";
+      const fallbackBadge = g.data?.isFallback ? `<span class="text-[10px] font-display font-semibold text-amber-300 border border-amber-300/30 rounded-full px-2 py-0.5 shrink-0" title="${esc(t("matches.nearestBtn"))}">${esc(t("matches.nearestBadge", { date: formatDateLabel(g.data.effectiveDate) }))}</span>` : "";
       let body;
       if (g.pending) body = `<div class="px-4 py-4 space-y-2" aria-label="Loading ${esc(g.league.name)}"><div class="pp-skeleton h-9 rounded-xl"></div><div class="pp-skeleton h-9 rounded-xl w-5/6"></div></div>`;
-      else if (g.error) body = `<div class="px-4 py-5 text-sm text-slate-400 flex flex-wrap items-center gap-3">Couldn’t load this league right now.<button type="button" data-retry-league="${esc(g.league.slug)}" class="font-semibold text-[#00F0FF] hover:brightness-125">Retry</button></div>`;
+      else if (g.error) body = `<div class="px-4 py-5 text-sm text-slate-400 flex flex-wrap items-center gap-3">${esc(t("matches.leagueRetryHint"))}<button type="button" data-retry-league="${esc(g.league.slug)}" class="font-semibold text-[#00F0FF] hover:brightness-125">${esc(t("common.retry"))}</button></div>`;
       else if (!total) body = nearestLeagues.has(g.league.slug)
-        ? `<p class="px-4 py-5 text-sm text-slate-500">No nearest matchday available for this league right now.</p>`
-        : `<div class="px-4 py-5 flex flex-wrap items-center gap-x-4 gap-y-2"><p class="text-sm text-slate-400">No matches on <span class="text-white font-medium">${esc(formatDateLabel(selectedDate))}</span> in ${esc(g.league.name)}.</p><button type="button" data-nearest-league="${esc(g.league.slug)}" class="rounded-lg px-3 py-1.5 text-xs font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition">Show Nearest Matchday</button></div>`;
-      else if (!visible.length) body = `<p class="px-4 py-5 text-sm text-slate-500">No matches in this filter for ${esc(formatDateLabel(g.data.effectiveDate))}.</p>`;
+        ? `<p class="px-4 py-5 text-sm text-slate-500">${esc(t("matches.noNearest"))}</p>`
+        : `<div class="px-4 py-5 flex flex-wrap items-center gap-x-4 gap-y-2"><p class="text-sm text-slate-400">${esc(t("matches.noMatchesOn", { date: formatDateLabel(selectedDate) }))} ${esc(t("matches.inLeague", { league: leagueNameFor(g.league.slug) }))}</p><button type="button" data-nearest-league="${esc(g.league.slug)}" class="rounded-lg px-3 py-1.5 text-xs font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition">${esc(t("matches.nearestBtn"))}</button></div>`;
+      else if (!visible.length) body = `<p class="px-4 py-5 text-sm text-slate-500">${esc(t("matches.noMatchesFilter", { date: formatDateLabel(g.data.effectiveDate) }))}</p>`;
       else body = visible.map((m) => matchRow(m, g.data?.isFallback)).join("");
       return `<section id="league-${esc(g.league.slug)}" data-league-group="${esc(g.league.slug)}" class="glass rounded-2xl overflow-hidden pp-enter">
         <button type="button" data-collapse="${esc(g.league.slug)}" aria-expanded="${open}" class="w-full flex items-center gap-2.5 px-4 py-3.5 text-left hover:bg-white/[0.03] transition">
           <svg class="shrink-0 text-slate-400 transition-transform ${open ? "" : "-rotate-90"}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
           <span class="w-2 h-2 rounded-full shrink-0" style="background:${g.league.accent}"></span>
-          <span class="font-display font-bold text-white tracking-wide truncate min-w-0">${esc(g.league.name)}</span>
-          ${liveN ? `<span class="flex items-center gap-1.5 text-[10px] font-display font-bold text-[#FF2E63] shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>${liveN} LIVE</span>` : ""}
+          <span class="font-display font-bold text-white tracking-wide truncate min-w-0">${esc(leagueNameFor(g.league.slug))}</span>
+          ${liveN ? `<span class="flex items-center gap-1.5 text-[10px] font-display font-bold text-[#FF2E63] shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span><span class="pp-ltr">${esc(liveN)} ${esc(t("matches.live"))}</span></span>` : ""}
           ${fallbackBadge}
-          <span class="ml-auto text-xs text-slate-500 font-display shrink-0 hidden sm:inline">${visible.length}${filter !== "All" ? ` / ${total}` : ""} match${total === 1 ? "" : "es"}</span>
+          <span class="ml-auto text-xs text-slate-500 font-display shrink-0 hidden sm:inline">${esc(filter !== "All" ? t("matches.countOf", { n: visible.length, total }) : t("matches.count", { n: visible.length }))}</span>
         </button>
         ${open ? `<div>${body}</div>` : ""}
       </section>`;
@@ -199,9 +203,9 @@ export function mountMatches(root) {
       }
       return `<div class="glass rounded-2xl mt-4 px-5 py-10 text-center pp-enter">
         <p class="text-4xl text-slate-600" aria-hidden="true">◎</p>
-        <p class="font-display font-bold text-white text-lg mt-2">No matches found</p>
-        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${filter === "My Favorites" ? "Star matches with ★ or pin a club, then they’ll show up here." : `Nothing scheduled for ${esc(formatDateLabel(selectedDate))} in this filter. Try another date.`}</p>
-        <button type="button" data-today class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition">Jump to today</button>
+        <p class="font-display font-bold text-white text-lg mt-2">${esc(t("matches.noMatchesFound"))}</p>
+        <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${filter === "My Favorites" ? esc(t("matches.favHint")) : esc(t("matches.nothingScheduled", { date: formatDateLabel(selectedDate) }))}</p>
+        <button type="button" data-today class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition">${esc(t("matches.jumpToday"))}</button>
       </div>`;
     }
     return `<div class="space-y-3.5 mt-4">${blocks}</div>`;
@@ -249,6 +253,7 @@ export function mountMatches(root) {
   function syncRegistryAndPulse() {
     const slugs = groups.map((g) => g.league.slug);
     setLoadedMatchesForLeagues(allMatches(), slugs);
+    window.dispatchEvent(new CustomEvent("pp:matches-updated", { detail: { matches: allMatches(), source: "hub" } }));
     window.dispatchEvent(new CustomEvent("pp:live-count", { detail: { count: liveCount() } }));
     if (liveCount() > 0 && mounted) startPulse(); else stopPulse();
   }

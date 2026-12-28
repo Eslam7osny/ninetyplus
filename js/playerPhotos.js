@@ -76,18 +76,55 @@ function runLimited(fn) {
   });
 }
 
-async function fetchJsonTimeout(url, headers = {}) {
+async function fetchJsonResult(url, headers = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { headers, signal: controller.signal });
-    if (!res.ok) return null;
-    return await res.json().catch(() => null);
+    if (!res.ok) return { json: null, failed: true, status: res.status };
+    return { json: await res.json().catch(() => null), failed: false, status: res.status };
   } catch {
-    return null;
+    return { json: null, failed: true, status: 0 };
   } finally {
     clearTimeout(timer);
   }
+}
+async function fetchJsonTimeout(url, headers = {}) {
+  return (await fetchJsonResult(url, headers)).json;
+}
+
+// --- TheSportsDB circuit breaker ---
+// After 2 consecutive network/CORS/429 failures, skip TheSportsDB for
+// 5 minutes and go straight to Wikipedia, so a blocked/rate-limited
+// TheSportsDB can't flood the console with repeated CORS errors.
+const TSDB_FAILURE_THRESHOLD = 2;
+const TSDB_COOLDOWN_MS = 5 * 60 * 1000;
+let tsdbConsecutiveFailures = 0;
+let tsdbSkipUntil = 0;
+function tsdbCircuitOpen() { return Date.now() < tsdbSkipUntil; }
+function tsdbRecordFailure() {
+  tsdbConsecutiveFailures += 1;
+  if (tsdbConsecutiveFailures >= TSDB_FAILURE_THRESHOLD) {
+    tsdbSkipUntil = Date.now() + TSDB_COOLDOWN_MS;
+    tsdbConsecutiveFailures = 0;
+  }
+}
+function tsdbRecordSuccess() { tsdbConsecutiveFailures = 0; }
+/** Test/diagnostic peek at the breaker state. */
+export function getTheSportsDbCircuitState() {
+  return { open: tsdbCircuitOpen(), skipUntil: tsdbSkipUntil, consecutiveFailures: tsdbConsecutiveFailures };
+}
+async function fetchTheSportsDbJson(url) {
+  if (tsdbCircuitOpen()) return null;
+  let res = await fetchJsonResult(url);
+  if (res.json) { tsdbRecordSuccess(); return res.json; }
+  if (res.failed) tsdbRecordFailure();
+  if (tsdbCircuitOpen()) return null;
+  await sleep(350); // transient CORS/429 reads often succeed on retry
+  res = await fetchJsonResult(url);
+  if (res.json) { tsdbRecordSuccess(); return res.json; }
+  if (res.failed) tsdbRecordFailure();
+  return null;
 }
 function imageLoads(url) {
   return new Promise((resolve) => {
@@ -105,9 +142,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Returns {url, definitive}: definitive=false means the fetch itself failed
 // (network/CORS/429/timeout) — callers must NOT negative-cache that.
 async function fromTheSportsDB(fullName, teamName) {
+  if (tsdbCircuitOpen()) return { url: null, definitive: false, skipped: true };
   const url = `https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(fullName)}`;
-  let json = await fetchJsonTimeout(url);
-  if (!json) { await sleep(350); json = await fetchJsonTimeout(url); } // transient CORS/429 reads often succeed on retry
+  const json = await fetchTheSportsDbJson(url);
   if (!json) return { url: null, definitive: false };
   const players = (json?.player || []).filter((p) => p?.strSport === "Soccer");
   if (!players.length) return { url: null, definitive: true };
@@ -130,7 +167,7 @@ const COACH_RE = /(manager|coach|football|soccer)/i;
 async function fromWikipedia(fullName, { isCoach = false } = {}) {
   const title = encodeURIComponent(String(fullName || "").trim().replace(/\s+/g, "_"));
   if (!title) return { url: null, definitive: true };
-  const headers = { "Api-User-Agent": "PitchPulse/1.0 (player photos; contact: dev@example.com)" };
+  const headers = { "Api-User-Agent": "NinetyPlus/1.0 (player photos; contact: dev@example.com)" };
   let json = await fetchJsonTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, headers);
   if (!json) { await sleep(350); json = await fetchJsonTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, headers); }
   if (!json) return { url: null, definitive: false };

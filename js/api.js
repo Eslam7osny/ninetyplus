@@ -8,11 +8,32 @@ export const LEAGUES = [
   { slug: "uefa.champions", name: "UEFA Champions League", short: "UCL", accent: "#8B5CF6" },
   { slug: "ita.1", name: "Serie A", short: "Serie A", accent: "#10B981" },
   { slug: "ger.1", name: "Bundesliga", short: "Bundesliga", accent: "#FF2E63" },
+  { slug: "fra.1", name: "Ligue 1", short: "Ligue 1", accent: "#818CF8" },
+  { slug: "uefa.europa", name: "UEFA Europa League", short: "Europa League", accent: "#F97316" },
+  { slug: "ksa.1", name: "Saudi Pro League", short: "Saudi Pro League", accent: "#EAB308" },
   { slug: "uefa.nations", name: "UEFA Nations League", short: "Nations League", accent: "#38BDF8" },
   { slug: "fifa.friendly", name: "International Friendlies", short: "Friendlies", accent: "#F59E0B" },
 ];
-export const TOP5_LEAGUES = LEAGUES.slice(0, 5);
+/** All fully-supported leagues (drives sidebar, standings tabs, explorer pills, news). */
+export const TOP5_LEAGUES = LEAGUES.slice(0, 8);
 export const leagueBySlug = (slug) => LEAGUES.find((l) => l.slug === slug) || { slug, name: slug, short: slug, accent: "#00F0FF" };
+const SUPPORTED_LEAGUE_SLUGS = new Set(LEAGUES.map((l) => l.slug));
+/** League slug embedded in a soccer API URL, or null when the URL has none. */
+function leagueSlugInUrl(url) {
+  const m = String(url || "").match(/\/sports\/soccer\/(?:leagues\/)?([^/?#]+)/);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+/**
+ * Unsupported-league guard: slugs outside LEAGUES (e.g. removed/retired
+ * competitions) return HTTP 400 from ESPN and log a console error, so
+ * fetchJson rejects them locally without ever firing a network request.
+ * Stale cached entries for such slugs are purged below as well.
+ */
+function isUnsupportedLeagueUrl(url) {
+  const slug = leagueSlugInUrl(url);
+  return slug !== null && !SUPPORTED_LEAGUE_SLUGS.has(slug);
+}
 
 // ---------- API status (sidebar indicator) ----------
 const statusListeners = new Set();
@@ -26,15 +47,22 @@ function setApiStatus(state) {
 
 // ---------- Cache ----------
 // Key is the EXACT full request URL (including ?dates=YYYYMMDD) so different
-// dates can never collide. Prefix versioned (v2): shipping this fix orphans
-// every stale v1 entry, which is how stale caches are cleared on fix.
-const CACHE_PREFIX = "pp_cache_v2:";
+// dates can never collide. Prefix versioned (v3): shipping this fix orphans
+// every stale v2 entry (incl. the removed league adapter URLs).
+const CACHE_PREFIX = "pp_cache_v3:";
 const memoryCache = new Map(); // fast path: 0ms reads, no repeated JSON.parse
 const inFlight = new Map(); // URL -> pending Promise (dedupes concurrent identical requests)
 const FETCH_TIMEOUT_MS = 10000;
 const MEMORY_CACHE_MAX = 500;
-// Purge pre-fix (v1) entries once — they were keyed without the date in some paths.
-try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
+// Purge pre-fix (v1/v2) entries once — v1 was keyed without the date in some paths.
+try { Object.keys(sessionStorage).filter((k) => k.startsWith("pp_cache:") || k.startsWith("pp_cache_v2:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* noop */ }
+// Purge cached entries for leagues no longer in LEAGUES (stale defaults from
+// older builds) so they can never be served or re-requested.
+try {
+  Object.keys(sessionStorage)
+    .filter((k) => k.startsWith(CACHE_PREFIX) && isUnsupportedLeagueUrl(k.slice(CACHE_PREFIX.length)))
+    .forEach((k) => sessionStorage.removeItem(k));
+} catch { /* noop */ }
 function cacheGet(url) {
   const mem = memoryCache.get(url);
   if (mem) {
@@ -69,6 +97,7 @@ export function clearApiCache() {
 }
 
 export async function fetchJson(url, { bypassCache = false, signal } = {}) {
+  if (isUnsupportedLeagueUrl(url)) throw new Error(`Unsupported league slug in URL: ${url}`);
   if (!bypassCache) {
     const hit = cacheGet(url);
     if (hit) return hit;
@@ -113,25 +142,25 @@ export function localYYYYMMDDOfISO(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : toYYYYMMDD(d);
 }
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
-const dateLongFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+function dateLocale() {
+  try { return localStorage.getItem("pp_lang") === "ar" ? "ar-EG-u-nu-latn" : undefined; } catch { return undefined; }
+}
 export function formatLocalTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
+  return d.toLocaleTimeString(dateLocale() ? [dateLocale()] : [], { hour: "numeric", minute: "2-digit", hour12: true });
 }
 export function formatDayLabel(yyyymmdd) {
   const d = parseYYYYMMDD(yyyymmdd);
-  return d ? dayFmt.format(d) : "—";
+  return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short" }).format(d) : "—";
 }
 export function formatDateLabel(yyyymmdd) {
   const d = parseYYYYMMDD(yyyymmdd);
-  return d ? dateFmt.format(d) : "—";
+  return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short", month: "short", day: "numeric" }).format(d) : "—";
 }
 export function formatLongDate(yyyymmdd) {
   const d = parseYYYYMMDD(yyyymmdd);
-  return d ? dateLongFmt.format(d) : "—";
+  return d ? new Intl.DateTimeFormat(dateLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(d) : "—";
 }
 export function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -331,7 +360,7 @@ export function getPlayerHeadshotUrl(athlete) {
 // ---------- Current head coach via Wikidata (ESPN coach lists are stale) ----------
 const COACH_CACHE_KEY = "pp_club_coaches_v1";
 const COACH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const WD_HEADERS = { "Api-User-Agent": "PitchPulse/1.0 (head coach lookup; contact: dev@example.com)" };
+const WD_HEADERS = { "Api-User-Agent": "NinetyPlus/1.0 (head coach lookup; contact: dev@example.com)" };
 async function wdFetchJson(params) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -764,12 +793,9 @@ export async function getLeagueTeams(leagueSlug, bypassCacheOrOpts = {}) {
   }
 }
 
-/** Daily ESPN news for a league, newest first. */
-export async function getLeagueNews(leagueSlug, bypassCacheOrOpts = {}) {
-  const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/news`;
-  const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
+function normNewsArticle(a, leagueSlug) {
   const league = leagueBySlug(leagueSlug);
-  return (json?.articles || []).map((a) => ({
+  return {
     id: String(a?.id || a?.nowId || ""),
     headline: a?.headline || "",
     description: a?.description || "",
@@ -780,7 +806,75 @@ export async function getLeagueNews(leagueSlug, bypassCacheOrOpts = {}) {
     leagueName: league.name,
     leagueShort: league.short,
     accent: league.accent,
-  })).filter((a) => a.headline).sort((x, y) => new Date(y.published) - new Date(x.published));
+  };
+}
+function normNewsList(json, leagueSlug) {
+  return (json?.articles || []).map((a) => normNewsArticle(a, leagueSlug))
+    .filter((a) => a.headline)
+    .sort((x, y) => new Date(y.published) - new Date(x.published));
+}
+
+/** Daily ESPN news for a league, newest first. */
+export async function getLeagueNews(leagueSlug, bypassCacheOrOpts = {}) {
+  const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/news`;
+  const json = await fetchJson(url, toOpts(bypassCacheOrOpts));
+  return normNewsList(json, leagueSlug);
+}
+
+const CLUB_NAME_GENERIC_TOKENS = new Set(["fc", "cf", "sc", "afc", "ac", "as", "ss", "club", "de", "la", "united", "city", "town"]);
+function clubNeedles(clubName) {
+  const names = (Array.isArray(clubName) ? clubName : [clubName]).filter(Boolean);
+  const full = new Set();
+  const tokens = new Set();
+  for (const n of names) {
+    const norm = String(n).toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    if (norm) full.add(norm);
+    for (const tok of norm.split(" ")) {
+      if (tok.length >= 4 && !CLUB_NAME_GENERIC_TOKENS.has(tok)) tokens.add(tok);
+    }
+  }
+  return { full: [...full], tokens: [...tokens] };
+}
+function articleMentionsClub(article, needles) {
+  if (!needles.full.length && !needles.tokens.length) return false;
+  const hay = `${article.headline || ""} ${article.description || ""}`.toLowerCase();
+  return needles.full.some((n) => hay.includes(n)) || needles.tokens.some((tok) => hay.includes(tok));
+}
+
+/**
+ * Club-specific news for a team (newest first), via the league news feed
+ * filtered by `?team={teamId}` (5-min URL cache). ESPN sometimes returns the
+ * unfiltered league feed (or nothing) for that parameter, so results are
+ * then filtered client-side by club name/short name; if the team-filtered
+ * response mentions the club in NO article it is trusted as already
+ * team-filtered (headlines may name players only). Falls back to filtering
+ * the plain league feed when the team query is empty or fails.
+ * clubName: string or string[] (display name + short name).
+ */
+export async function getTeamNews(leagueSlug, teamId, clubName, bypassCacheOrOpts = {}) {
+  const opts = toOpts(bypassCacheOrOpts);
+  const needles = clubNeedles(clubName);
+  let teamArticles = null;
+  if (teamId) {
+    try {
+      const url = `${BASE}/apis/site/v2/sports/soccer/${leagueSlug}/news?team=${encodeURIComponent(teamId)}`;
+      const json = await fetchJson(url, opts);
+      teamArticles = normNewsList(json, leagueSlug);
+    } catch { teamArticles = null; }
+  }
+  if (teamArticles?.length) {
+    const mentioning = teamArticles.filter((a) => articleMentionsClub(a, needles));
+    // Some (but not all) mention the club => unfiltered feed: keep matches.
+    // None mention it => feed was already team-filtered: trust it as-is.
+    return mentioning.length ? mentioning : teamArticles;
+  }
+  // Empty/failed team query: filter the plain league feed by club name.
+  try {
+    const leagueArticles = await getLeagueNews(leagueSlug, opts);
+    return leagueArticles.filter((a) => articleMentionsClub(a, needles));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -870,62 +964,100 @@ const parseMatchesPlayed = (displayValue) => {
   const m = String(displayValue || "").match(/Matches:\s*(\d+)/i);
   return m ? Number(m[1]) : null;
 };
+const LEADERS_TIMEOUT_MS = 8000;
+const LEADERS_PER_BOARD = 10;
 /**
- * League leaders from the Core API for a season (types/1 = regular season).
- * Returns { seasonYear, scorers, assists, discipline } — top 10 each, with
- * resolved player/team identities. All requests go through the 5-min cache.
+ * League leaders for a season (types/1 = regular season) from the Core API
+ * (sports.core.api.espn.com — browser-CORS-open, verified in a real browser;
+ * site.api.espn.com sends no usable CORS headers for this data).
+ * Returns { seasonYear, scorers, assists, discipline } — top 10 each.
+ * Approach (must finish in <2s on a healthy network, never hang):
+ *  1. ONE leaders request capped at limit=10 per category.
+ *  2. Collect every unique athlete/team $ref across the three boards and
+ *     resolve them in a SINGLE parallel Promise.all (each via fetchJson's
+ *     5-min memory+sessionStorage cache), then build rows synchronously.
+ *  3. Red cards for the Discipline board are matched by athlete id from the
+ *     redCards category IN THE SAME payload — no per-player statistics
+ *     waterfall.
+ * An overall timeout rejects so callers can render an error/retry state
+ * instead of spinning skeletons forever.
  */
 export async function getLeagueLeaders(leagueSlug, seasonYear, bypassCacheOrOpts = {}) {
   const opts = toOpts(bypassCacheOrOpts);
   const year = Number(seasonYear) || null;
   if (!year) return { seasonYear: null, scorers: [], assists: [], discipline: [] };
-  const json = await fetchJson(`${CORE_BASE}/v2/sports/soccer/leagues/${leagueSlug}/seasons/${year}/types/1/leaders?limit=50`, opts);
-  const cats = {};
-  for (const c of json?.categories || []) cats[c.name] = c.leaders || [];
-  const goalList = cats.goalsLeaders || cats.goals || [];
-  const assistList = cats.assistsLeaders || cats.assists || [];
-  const yellowList = cats.yellowCards || [];
-  // Resolve athlete/team refs (deduped, cached by fetchJson per URL).
-  const refCache = new Map();
-  const resolveRef = async (ref) => {
-    const url = String(ref || "").replace(/^http:/, "https:");
-    if (!url) return null;
-    if (!refCache.has(url)) refCache.set(url, fetchJson(url, opts).catch(() => null));
-    return refCache.get(url);
-  };
-  const buildRow = async (entry) => {
-    const [ath, team] = await Promise.all([resolveRef(entry?.athlete?.$ref), resolveRef(entry?.team?.$ref)]);
-    return {
-      player: ath ? normCoreAthlete(ath, leagueSlug) : { id: "", name: "Unknown", shortName: "", jersey: "", leagueSlug },
-      team: team ? normCoreTeam(team, leagueSlug) : { id: "", name: "", shortName: "", abbr: "", logo: "", leagueSlug, leagueName: "" },
-      matches: parseMatchesPlayed(entry?.displayValue),
-      value: statNum({ value: entry?.value }),
+  const work = (async () => {
+    const json = await fetchJson(`${CORE_BASE}/v2/sports/soccer/leagues/${leagueSlug}/seasons/${year}/types/1/leaders?limit=${LEADERS_PER_BOARD}`, opts);
+    const cats = {};
+    for (const c of json?.categories || []) cats[c.name] = c.leaders || [];
+    const goalList = (cats.goalsLeaders || cats.goals || []).slice(0, LEADERS_PER_BOARD);
+    const assistList = (cats.assistsLeaders || cats.assists || []).slice(0, LEADERS_PER_BOARD);
+    const yellowList = (cats.yellowCards || []).slice(0, LEADERS_PER_BOARD);
+
+    const refId = (ref, kind) => {
+      const m = String(ref || "").match(new RegExp(`/${kind}/(\\d+)`));
+      return m ? m[1] : "";
     };
-  };
-  const buildBoard = async (list) => {
-    const top = (list || []).slice(0, 10);
-    const rows = await Promise.all(top.map(buildRow));
-    return rows.map((r, i) => ({ rank: i + 1, ...r }));
-  };
-  const [scorers, assists, disciplineRaw] = await Promise.all([
-    buildBoard(goalList),
-    buildBoard(assistList),
-    buildBoard(yellowList),
-  ]);
-  // Discipline: enrich top-10 with red cards from each player's season statistics.
-  const discipline = await Promise.all(disciplineRaw.map(async (row, i) => {
-    const entry = yellowList[i];
-    let red = null;
-    const url = String(entry?.statistics?.$ref || "").replace(/^http:/, "https:");
-    if (url) {
-      const sj = await fetchJson(url, opts).catch(() => null);
-      const splits = sj?.splits;
-      const stats = flattenStatsCategories((Array.isArray(splits) ? splits[0] : splits)?.categories);
-      red = stats.redCards ?? null;
+    const normRef = (ref) => String(ref || "").replace(/^http:/, "https:");
+
+    // Red cards by athlete id, from the same payload (no extra requests).
+    const redByAthlete = new Map();
+    for (const e of cats.redCards || []) {
+      const id = refId(e?.athlete?.$ref, "athletes");
+      if (id) redByAthlete.set(id, statNum({ value: e?.value }));
     }
-    return { ...row, yellow: row.value, red };
-  }));
-  return { seasonYear: year, scorers, assists, discipline };
+
+    // Single parallel batch: every unique athlete/team ref for all boards.
+    const refUrls = new Set();
+    for (const e of [...goalList, ...assistList, ...yellowList]) {
+      if (e?.athlete?.$ref) refUrls.add(normRef(e.athlete.$ref));
+      if (e?.team?.$ref) refUrls.add(normRef(e.team.$ref));
+    }
+    const refResults = new Map();
+    const resolved = await Promise.all([...refUrls].map(async (url) => {
+      const data = await fetchJson(url, opts).catch(() => null);
+      return [url, data];
+    }));
+    for (const [url, data] of resolved) refResults.set(url, data);
+
+    const buildBoard = (list) => list.map((entry, i) => {
+      const athId = refId(entry?.athlete?.$ref, "athletes");
+      const teamId = refId(entry?.team?.$ref, "teams");
+      const ath = refResults.get(normRef(entry?.athlete?.$ref)) || null;
+      const team = refResults.get(normRef(entry?.team?.$ref)) || null;
+      const player = ath
+        ? normCoreAthlete(ath, leagueSlug)
+        : { id: athId, name: athId ? `Player ${athId}` : "Unknown", shortName: "", jersey: "", leagueSlug };
+      if (!player.id) player.id = athId;
+      const teamNorm = team
+        ? normCoreTeam(team, leagueSlug)
+        : { id: teamId, name: "", shortName: "", abbr: "", logo: teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : "", leagueSlug, leagueName: leagueBySlug(leagueSlug).name };
+      return {
+        rank: i + 1,
+        player,
+        team: teamNorm,
+        matches: parseMatchesPlayed(entry?.displayValue),
+        value: statNum({ value: entry?.value }),
+      };
+    });
+    const scorers = buildBoard(goalList);
+    const assists = buildBoard(assistList);
+    const discipline = buildBoard(yellowList).map((row) => ({
+      ...row,
+      yellow: row.value,
+      red: redByAthlete.get(row.player.id) ?? null,
+    }));
+    return { seasonYear: year, scorers, assists, discipline };
+  })();
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`League leaders timeout after ${LEADERS_TIMEOUT_MS / 1000}s`)), LEADERS_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Web overview: per-split stat lines (season × team × competition) aligned to names[]. */

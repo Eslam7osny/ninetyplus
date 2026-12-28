@@ -40,6 +40,18 @@ export function getActiveFilter() { return read(FILTER_KEY, "All"); }
 export function setActiveFilter(v) { write(FILTER_KEY, v); }
 export function getSelectedDate() { return read(DATE_KEY, null); }
 export function setSelectedDate(v) { write(DATE_KEY, v); }
+export function getTheme() {
+  try { return localStorage.getItem("pp_theme") === "light" ? "light" : "dark"; } catch { return "dark"; }
+}
+export function setTheme(theme) {
+  const v = theme === "light" ? "light" : "dark";
+  try { localStorage.setItem("pp_theme", v); } catch { /* noop */ }
+  document.documentElement.dataset.theme = v;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", v === "light" ? "#F4F7FB" : "#07090F");
+  window.dispatchEvent(new CustomEvent("pp:theme-changed", { detail: { theme: v } }));
+}
+
 const PLAYERS_KEY = "pitchpulse:playersSelection";
 export function getPlayersSelection() { return read(PLAYERS_KEY, null); }
 export function setPlayersSelection(leagueSlug, teamId) { write(PLAYERS_KEY, { leagueSlug, teamId }); }

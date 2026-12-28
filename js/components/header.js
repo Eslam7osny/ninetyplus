@@ -1,5 +1,13 @@
 import { TOP5_LEAGUES, esc, formatLocalTime, getCachedRosterPlayers, getExactScoreboard, getLeagueClubIndex, getLoadedMatches, getRoster, localYYYYMMDDOfISO, registerLoadedMatches, toYYYYMMDD } from "../api.js";
+import { isSoundMuted, setSoundMuted } from "./goalToast.js";
+import { getLang, leagueNameFor, setLang, t } from "../i18n.js";
+import { getTheme, setTheme } from "../store.js";
+
+const SOUND_ON_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>';
+const SOUND_OFF_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
 import { getFavoriteClub, setFavoriteClub, setSelectedDate } from "../store.js";
+
+function leagueNameOf(c) { return c?.leagueSlug ? leagueNameFor(c.leagueSlug) : (c?.leagueName || ""); }
 
 function hl(text, q) {
   const safe = esc(text);
@@ -9,7 +17,9 @@ function hl(text, q) {
   return `${safe.slice(0, i)}<mark class="pp-hl">${safe.slice(i, i + q.length)}</mark>${safe.slice(i + q.length)}`;
 }
 
-const TITLES = { matches: "Matches Hub", players: "Players Explorer", player: "Player Profile", standings: "Standings", news: "News & Transfers" };
+const TITLE_KEYS = { matches: "header.page.matches", players: "header.page.players", player: "header.page.player", standings: "header.page.standings", news: "header.page.news" };
+const SUN_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>';
 
 export function renderHeader(root) {
   if (!root) return;
@@ -19,18 +29,27 @@ export function renderHeader(root) {
       <button type="button" data-act="open-drawer" aria-label="Open menu" class="lg:hidden w-10 h-10 grid place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <h1 id="pp-page-title" class="font-display font-bold text-base sm:text-lg tracking-wide text-white truncate">Matches Hub</h1>
+      <h1 id="pp-page-title" class="font-display font-bold text-base sm:text-lg tracking-wide text-white truncate">${esc(t("header.page.matches"))}</h1>
       <span id="pp-live-chip" class="hidden items-center gap-1.5 text-[11px] font-display font-semibold text-[#FF2E63] border border-[#FF2E63]/40 rounded-full px-2 py-0.5 shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>LIVE</span>
 
       <button type="button" data-act="open-search" class="ml-auto flex items-center gap-2.5 flex-1 max-w-md rounded-xl border border-white/10 bg-white/[0.04] hover:border-[#00F0FF]/40 transition px-3 py-2 text-left text-sm text-slate-400 min-w-0">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <span class="truncate">Search clubs, players, matches…</span>
+        <span class="truncate">${esc(t("header.searchPlaceholder"))}</span>
         <kbd class="ml-auto shrink-0 text-[10px] font-display border border-white/15 rounded px-1.5 py-0.5 text-slate-400 hidden sm:block">Ctrl K</kbd>
       </button>
 
-      <button type="button" data-act="refresh" title="Refresh Live Data (bypass cache)" class="shrink-0 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">
+      <button type="button" data-theme-toggle class="shrink-0 w-10 h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle theme">
+        <span data-theme-icon aria-hidden="true" class="grid place-items-center"></span>
+      </button>
+      <button type="button" data-lang-toggle class="shrink-0 h-10 px-2.5 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition font-display text-xs" aria-label="Language">
+        <span><span data-lang-en>EN</span><span class="text-slate-600 mx-0.5">/</span><span data-lang-ar>عربي</span></span>
+      </button>
+      <button type="button" data-sound-toggle aria-pressed="false" title="Goal sounds" class="shrink-0 w-10 h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle goal sound">
+        <span data-sound-icon aria-hidden="true" class="grid place-items-center"></span>
+      </button>
+      <button type="button" data-act="refresh" title="${esc(t("header.refresh"))}" class="shrink-0 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">
         <svg id="pp-refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
-        <span class="hidden md:inline">Refresh Live Data</span>
+        <span class="hidden md:inline">${esc(t("header.refresh"))}</span>
       </button>
     </div>
   </div>
@@ -39,11 +58,11 @@ export function renderHeader(root) {
     <div class="glass-strong rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden pp-enter">
       <div class="flex items-center gap-3 px-4 py-3.5 border-b border-white/10">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#00F0FF" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="pp-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search clubs, players, loaded matches…" class="flex-1 bg-transparent outline-none text-[15px] text-white placeholder:text-slate-500 min-w-0">
+        <input id="pp-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(t("header.searchInputPlaceholder"))}" class="flex-1 bg-transparent outline-none text-[15px] text-white placeholder:text-slate-500 min-w-0">
         <kbd class="text-[10px] font-display border border-white/15 rounded px-1.5 py-0.5 text-slate-400">ESC</kbd>
       </div>
       <div id="pp-search-results" class="pp-scroll max-h-[55vh] overflow-y-auto p-2"></div>
-      <p class="px-4 py-2.5 border-t border-white/[0.07] text-[11px] text-slate-500">Tip: selecting a club pins it as <span class="text-slate-300">My Club</span>. Players are searched across clubs in loaded matches<span id="pp-search-scope-note"></span>.</p>
+      <p class="px-4 py-2.5 border-t border-white/[0.07] text-[11px] text-slate-500">${esc(t("omni.tip"))}</p>
     </div>
   </div>
   <div id="pp-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden glass-strong rounded-xl px-4 py-2.5 text-sm text-white shadow-2xl border border-[#00F0FF]/30"></div>`;
@@ -116,9 +135,9 @@ export function renderHeader(root) {
     });
     resultsEl.innerHTML = `
       <div class="px-3 py-3 text-sm text-slate-400 leading-relaxed">
-        Start typing to search <span class="text-slate-200">clubs</span> (top-5 leagues), <span class="text-slate-200">players</span> and <span class="text-slate-200">matches currently loaded</span>.
-        ${fav ? `<div class="mt-2 text-xs">My Club: <span class="text-white font-medium">${esc(fav.name)}</span></div>` : ""}
-      </div>${section("Live now", rows)}`;
+        ${esc(t("omni.intro"))}
+        ${fav ? `<div class="mt-2 text-xs">${esc(t("omni.myClub"))}: <span class="text-white font-medium">${esc(fav.name)}</span></div>` : ""}
+      </div>${section(t("omni.liveNow"), rows)}`;
     activeIdx = -1;
   }
 
@@ -134,7 +153,7 @@ export function renderHeader(root) {
     const q = raw.trim();
     const mySeq = ++seq;
     if (!q) { renderIdle(); return; }
-    resultsEl.innerHTML = `<p class="px-3 py-6 text-sm text-slate-400 flex items-center gap-2"><span class="pp-spinning inline-block">⟳</span> Searching…</p>`;
+    resultsEl.innerHTML = `<p class="px-3 py-6 text-sm text-slate-400 flex items-center gap-2"><span class="pp-spinning inline-block">⟳</span> ${esc(t("omni.searching"))}</p>`;
     const standingsClubs = await ensureClubIndex();
     if (mySeq !== seq) return;
     // Union with clubs from loaded matches (covers Nations League / Friendlies + UCL extras).
@@ -152,12 +171,12 @@ export function renderHeader(root) {
       actions.push(() => {
         setFavoriteClub({ id: c.id, name: c.name, logo: c.logo, abbr: c.abbr, leagueSlug: c.leagueSlug, leagueName: c.leagueName });
         closeSearch();
-        showToast(`${c.name} pinned as My Club`);
+        showToast(t("omni.pinned", { name: c.name }));
       });
       const i = actions.length - 1;
       return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
         ${c.logo ? `<img src="${esc(c.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
-        <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(c.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(c.leagueName)} · tap to pin as My Club</span></span>
+        <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(c.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(leagueNameOf(c))} · ${esc(t("omni.pinHint"))}</span></span>
         <span class="ml-auto text-[10px] font-display text-slate-500 shrink-0">${esc(c.abbr)}</span></button>`;
     });
     // From any view: if no matches are loaded yet (deep link), preload today's top-5 fixtures (cached).
@@ -177,8 +196,8 @@ export function renderHeader(root) {
         const chip = m.status === "live" ? `<span class="text-[#FF2E63] font-display">${esc(m.displayClock || "LIVE")}</span>` : m.status === "finished" ? `<span class="text-slate-500 font-display">${esc(m.statusDetail)}</span>` : `<span class="text-slate-400">${esc(score)}</span>`;
         return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
           ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
-          <span class="text-sm text-slate-200 truncate">${hl(m.home.shortName, q)} <span class="text-slate-500">vs</span> ${hl(m.away.shortName, q)}</span>
-          <span class="ml-auto text-[11px] shrink-0 flex items-center gap-2"><span class="text-slate-500 hidden sm:inline">${esc(m.leagueShort)}</span>${chip}</span></button>`;
+          <span class="text-sm text-slate-200 truncate">${hl(m.home.shortName, q)} <span class="text-slate-500">${esc(t("common.vs"))}</span> ${hl(m.away.shortName, q)}</span>
+          <span class="ml-auto text-[11px] shrink-0 flex items-center gap-2"><span class="text-slate-500 hidden sm:inline">${esc(leagueNameOf(m))}</span>${chip}</span></button>`;
       });
 
     // Players: (1) rosters already in the session cache (zero network), then
@@ -223,8 +242,8 @@ export function renderHeader(root) {
     if (mySeq !== seq) return;
     const empty = !clubRows.length && !matchRows.length && !playerRows.length;
     resultsEl.innerHTML = empty
-      ? `<div class="px-3 py-8 text-center"><p class="text-white font-display font-semibold">No results for “${esc(q)}”</p><p class="text-sm text-slate-500 mt-1">Try a club name, a player in today’s fixtures, or check the spelling.</p></div>`
-      : section("Clubs", clubRows) + section("Matches", matchRows) + section("Players", playerRows);
+      ? `<div class="px-3 py-8 text-center"><p class="text-white font-display font-semibold">${esc(t("omni.noResults", { q }))}</p><p class="text-sm text-slate-500 mt-1">${esc(t("omni.noResultsHint"))}</p></div>`
+      : section(t("omni.clubs"), clubRows) + section(t("omni.matches"), matchRows) + section(t("omni.players"), playerRows);
     setActive(actions.length ? 0 : -1);
   }
 
@@ -251,7 +270,43 @@ export function renderHeader(root) {
   });
   window.addEventListener("pp:open-search", openSearch);
 
+  function paintSoundToggle() {
+    const toggle = root.querySelector("[data-sound-toggle]");
+    const icon = root.querySelector("[data-sound-icon]");
+    if (!toggle || !icon) return;
+    const muted = isSoundMuted();
+    toggle.setAttribute("aria-pressed", String(!muted));
+    toggle.title = muted ? t("header.soundOff") : t("header.soundOn");
+    icon.innerHTML = muted ? SOUND_OFF_ICON : SOUND_ON_ICON;
+  }
+  paintSoundToggle();
+  window.addEventListener("pp:sound-changed", paintSoundToggle);
+
+  function paintThemeToggle() {
+    const toggle = root.querySelector("[data-theme-toggle]");
+    const icon = root.querySelector("[data-theme-icon]");
+    if (!toggle || !icon) return;
+    const light = getTheme() === "light";
+    toggle.title = light ? t("header.themeToDark") : t("header.themeToLight");
+    icon.innerHTML = light ? MOON_ICON : SUN_ICON;
+  }
+  function paintLangToggle() {
+    const en = root.querySelector("[data-lang-en]");
+    const ar = root.querySelector("[data-lang-ar]");
+    if (!en || !ar) return;
+    const isAr = getLang() === "ar";
+    en.className = isAr ? "text-slate-500" : "text-white font-bold";
+    ar.className = isAr ? "text-white font-bold" : "text-slate-500";
+  }
+  paintThemeToggle();
+  paintLangToggle();
+  window.addEventListener("pp:theme-changed", paintThemeToggle);
+  window.addEventListener("pp:lang-changed", paintLangToggle);
+
   root.addEventListener("click", (e) => {
+    if (e.target.closest("[data-theme-toggle]")) { setTheme(getTheme() === "light" ? "dark" : "light"); paintThemeToggle(); return; }
+    if (e.target.closest("[data-lang-toggle]")) { setLang(getLang() === "ar" ? "en" : "ar"); paintLangToggle(); return; }
+    if (e.target.closest("[data-sound-toggle]")) { setSoundMuted(!isSoundMuted()); paintSoundToggle(); return; }
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     if (btn.dataset.act === "open-search") openSearch();
@@ -262,10 +317,26 @@ export function renderHeader(root) {
       setTimeout(() => refreshIcon.classList.remove("pp-spinning"), 1200);
     }
   });
+  let currentRoute = "matches";
   window.addEventListener("pp:route-changed", (e) => {
-    const route = e.detail?.route || "matches";
-    const t = root.querySelector("#pp-page-title");
-    if (t) t.textContent = TITLES[route] || "PitchPulse";
+    currentRoute = e.detail?.route || "matches";
+    const titleEl = root.querySelector("#pp-page-title");
+    if (titleEl) titleEl.textContent = t(TITLE_KEYS[currentRoute] || "header.page.matches");
+  });
+  window.addEventListener("pp:lang-changed", () => {
+    const titleEl = root.querySelector("#pp-page-title");
+    if (titleEl) titleEl.textContent = t(TITLE_KEYS[currentRoute] || "header.page.matches");
+    const searchLabel = root.querySelector('[data-act="open-search"] span.truncate');
+    if (searchLabel) searchLabel.textContent = t("header.searchPlaceholder");
+    const refreshLabel = root.querySelector('[data-act="refresh"] span');
+    if (refreshLabel) refreshLabel.textContent = t("header.refresh");
+    if (input) input.placeholder = t("header.searchInputPlaceholder");
+    const tip = overlay?.querySelector("p");
+    if (tip) tip.textContent = t("omni.tip");
+    paintSoundToggle();
+    paintThemeToggle();
+    paintLangToggle();
+    if (isOpen()) renderIdle();
   });
   window.addEventListener("pp:live-count", (e) => {
     const chip = root.querySelector("#pp-live-chip");

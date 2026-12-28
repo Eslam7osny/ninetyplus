@@ -1,9 +1,9 @@
 ---
 name: espn-soccer-api
-description: Verified ESPN Public Soccer JSON API endpoints, league slugs, response handling, caching, and fallback patterns for PitchPulse. Load before implementing or debugging any ESPN API call.
+description: Verified ESPN Public Soccer JSON API endpoints, league slugs, response handling, caching, and fallback patterns for NinetyPlus. Load before implementing or debugging any ESPN API call.
 ---
 
-# ESPN Public Soccer API Reference (PitchPulse)
+# ESPN Public Soccer API Reference (NinetyPlus)
 
 ESPN's public endpoints require **no API key and no authentication** and support direct browser `fetch()`.
 

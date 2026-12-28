@@ -1,4 +1,5 @@
 import { esc } from "../api.js";
+import { t } from "../i18n.js";
 import { getCachedPhotoSync, resolvePlayerPhoto } from "../playerPhotos.js";
 
 // Interactive SVG pitch: Tactical Lineup / Heatmap / Shot Map.
@@ -10,9 +11,9 @@ const PX = 36, PY = 30, PWID = PW - PX * 2, PHEI = PH - PY * 2;
 const CX = PX + PWID / 2, CY = PY + PHEI / 2;
 
 const MODES = [
-  { key: "tactical", label: "Tactical Lineup" },
-  { key: "heatmap", label: "Heatmap" },
-  { key: "shots", label: "Shot Map · xG" },
+  { key: "tactical", labelKey: "pitch.tactical" },
+  { key: "heatmap", labelKey: "pitch.heatmap" },
+  { key: "shots", labelKey: "pitch.shots" },
 ];
 
 function plotX(x100) { return PX + (x100 / 100) * PWID; }
@@ -215,18 +216,18 @@ function noticeFor(data, mode) {
 /** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */
 export function zonePitchSvg(groupKey) {
   const zones = {
-    0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(0,240,255,0.28)", stroke: "#00F0FF", dx: PX + 52, dy: CY, label: "GOALKEEPER" },
-    1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(0,240,255,0.13)", stroke: "#00F0FF", dx: PX + 105, dy: CY, label: "DEFENCE" },
-    2: { x: CX - 118, y: PY, w: 236, h: PHEI, fill: "rgba(139,92,246,0.16)", stroke: "#8B5CF6", dx: CX, dy: CY, label: "MIDFIELD" },
-    3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(236,72,153,0.15)", stroke: "#EC4899", dx: PX + PWID - 105, dy: CY, label: "FORWARD" },
+    0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(0,240,255,0.28)", stroke: "#00F0FF", dx: PX + 52, dy: CY, labelKey: "groups.gk" },
+    1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(0,240,255,0.13)", stroke: "#00F0FF", dx: PX + 105, dy: CY, labelKey: "groups.def" },
+    2: { x: CX - 118, y: PY, w: 236, h: PHEI, fill: "rgba(139,92,246,0.16)", stroke: "#8B5CF6", dx: CX, dy: CY, labelKey: "groups.mid" },
+    3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(236,72,153,0.15)", stroke: "#EC4899", dx: PX + PWID - 105, dy: CY, labelKey: "groups.fwd" },
   };
   const z = zones[groupKey] || zones[2];
-  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(z.label)} zone">
+  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(t(z.labelKey))}">;
     ${pitchLines()}
     <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="${z.fill}" stroke="${z.stroke}" stroke-width="2" stroke-dasharray="7 5"/>
     <circle cx="${z.dx}" cy="${z.dy}" r="17" fill="${z.stroke}" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
     <circle cx="${z.dx}" cy="${z.dy}" r="42" fill="none" stroke="${z.stroke}" stroke-width="1.4" opacity="0.65"/>
-    <text x="${z.dx}" y="${z.dy + 62}" text-anchor="middle" font-size="13" font-weight="700" fill="${z.stroke}" style="font-family:'Chakra Petch',sans-serif">${esc(z.label)}</text>
+    <text x="${z.dx}" y="${z.dy + 62}" text-anchor="middle" font-size="13" font-weight="700" fill="${z.stroke}" style="font-family:'Chakra Petch',sans-serif">${esc(t(z.labelKey).toUpperCase())}</text>
   </svg>`;
 }
 
@@ -236,7 +237,7 @@ export function createPitch(container, data) {
     const notice = noticeFor(data, mode);
     container.innerHTML = `
       <div class="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Pitch view modes">
-        ${MODES.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${m.label}</button>`).join("")}
+        ${MODES.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(m.labelKey))}</button>`).join("")}
       </div>
       ${pitchSvg(data, mode)}
       <div class="flex items-center gap-4 mt-2 text-[11px] text-slate-400">
