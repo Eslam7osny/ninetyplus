@@ -19,7 +19,7 @@ export function renderMyClubBanner(root) {
     const last = [...games].reverse().find((g) => g.status === "finished");
     const fmtGame = (label, g) => `${esc(label)}: <span class="text-white font-medium">${esc(g.home.shortName)} ${esc(t("common.vs"))} ${esc(g.away.shortName)}</span> <span class="text-slate-500">· ${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))} · ${esc(formatLocalTime(g.dateISO))}</span>`;
     if (live) {
-      detail.innerHTML = `<span class="live-dot inline-block w-2 h-2 rounded-full mr-1.5 align-middle"></span><span class="text-[#FF2E63] font-display font-semibold text-xs tracking-wide">${esc(t("banner.liveNow"))}</span> ${fmtGame("", live)} <span class="font-display text-[#00F0FF] pp-ltr inline-block">${esc(live.home.score ?? 0)}–${esc(live.away.score ?? 0)}</span>`;
+      detail.innerHTML = `<span class="live-dot inline-block w-2 h-2 rounded-full mr-1.5 align-middle"></span><span class="text-[#EF4444] font-display font-semibold text-xs tracking-wide">${esc(t("banner.liveNow"))}</span> ${fmtGame("", live)} <span class="font-display text-[#E5B84B] pp-ltr inline-block">${esc(live.home.score ?? 0)}–${esc(live.away.score ?? 0)}</span>`;
     } else if (next) {
       detail.innerHTML = fmtGame(t("banner.nextMatch"), next);
     } else if (last) {
@@ -46,7 +46,7 @@ export function renderMyClubBanner(root) {
         <span id="pp-banner-detail" class="text-sm text-slate-300">${esc(t("banner.loading"))}</span>
         <span class="ml-auto flex items-center gap-2 shrink-0">
           <span id="pp-banner-starred" class="text-[11px] font-display text-amber-300 border border-amber-300/25 rounded-full px-2 py-0.5">${esc(t("banner.starred", { n: getStarred().length }))}</span>
-          <a href="#club/${esc(fav.leagueSlug)}/${esc(fav.id)}" class="text-sm font-semibold text-[#00F0FF] hover:brightness-125 transition">${esc(t("banner.clubHub"))}</a>
+          <a href="#club/${esc(fav.leagueSlug)}/${esc(fav.id)}" class="text-sm font-semibold text-[#E5B84B] hover:brightness-125 transition">${esc(t("banner.clubHub"))}</a>
         </span>
       </section>`;
     if (!bypass && cachedGames && cachedKey === key) {

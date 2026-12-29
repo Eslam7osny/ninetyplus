@@ -93,7 +93,7 @@ export function setTheme(theme) {
   try { localStorage.setItem("pp_theme", v); } catch { /* noop */ }
   document.documentElement.dataset.theme = v;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", v === "light" ? "#F4F7FB" : "#07090F");
+  if (meta) meta.setAttribute("content", v === "light" ? "#F8F9FA" : "#0D0E12");
   window.dispatchEvent(new CustomEvent("pp:theme-changed", { detail: { theme: v } }));
 }
 

@@ -3,20 +3,20 @@ const BASE = "https://site.api.espn.com";
 export const CACHE_TTL_MS = 300000;
 
 export const LEAGUES = [
-  { slug: "eng.1", name: "Premier League", short: "EPL", accent: "#00F0FF" },
-  { slug: "esp.1", name: "La Liga", short: "La Liga", accent: "#EC4899" },
-  { slug: "uefa.champions", name: "UEFA Champions League", short: "UCL", accent: "#8B5CF6" },
-  { slug: "ita.1", name: "Serie A", short: "Serie A", accent: "#10B981" },
-  { slug: "ger.1", name: "Bundesliga", short: "Bundesliga", accent: "#FF2E63" },
-  { slug: "fra.1", name: "Ligue 1", short: "Ligue 1", accent: "#818CF8" },
-  { slug: "uefa.europa", name: "UEFA Europa League", short: "Europa League", accent: "#F97316" },
-  { slug: "ksa.1", name: "Saudi Pro League", short: "Saudi Pro League", accent: "#EAB308" },
-  { slug: "uefa.nations", name: "UEFA Nations League", short: "Nations League", accent: "#38BDF8" },
-  { slug: "fifa.friendly", name: "International Friendlies", short: "Friendlies", accent: "#F59E0B" },
+  { slug: "eng.1", name: "Premier League", short: "EPL", accent: "#E5B84B" },
+  { slug: "esp.1", name: "La Liga", short: "La Liga", accent: "#C96F4A" },
+  { slug: "uefa.champions", name: "UEFA Champions League", short: "UCL", accent: "#7C8DA6" },
+  { slug: "ita.1", name: "Serie A", short: "Serie A", accent: "#5FA88A" },
+  { slug: "ger.1", name: "Bundesliga", short: "Bundesliga", accent: "#B85450" },
+  { slug: "fra.1", name: "Ligue 1", short: "Ligue 1", accent: "#8FA3C7" },
+  { slug: "uefa.europa", name: "UEFA Europa League", short: "Europa League", accent: "#D08C4A" },
+  { slug: "ksa.1", name: "Saudi Pro League", short: "Saudi Pro League", accent: "#B9973F" },
+  { slug: "uefa.nations", name: "UEFA Nations League", short: "Nations League", accent: "#7AA2C4" },
+  { slug: "fifa.friendly", name: "International Friendlies", short: "Friendlies", accent: "#9AA26B" },
 ];
 /** All fully-supported leagues (drives sidebar, standings tabs, explorer pills, news). */
 export const TOP5_LEAGUES = LEAGUES.slice(0, 8);
-export const leagueBySlug = (slug) => LEAGUES.find((l) => l.slug === slug) || { slug, name: slug, short: slug, accent: "#00F0FF" };
+export const leagueBySlug = (slug) => LEAGUES.find((l) => l.slug === slug) || { slug, name: slug, short: slug, accent: "#E5B84B" };
 const SUPPORTED_LEAGUE_SLUGS = new Set(LEAGUES.map((l) => l.slug));
 /** League slug embedded in a soccer API URL, or null when the URL has none. */
 function leagueSlugInUrl(url) {

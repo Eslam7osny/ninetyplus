@@ -1,6 +1,7 @@
 import { TOP5_LEAGUES, esc, formatLocalTime, getApiStatus, onApiStatus } from "../api.js";
 import { leagueNameFor, t } from "../i18n.js";
 import { getFavoriteClub, setFavoriteClub, getSidebarCollapsed, setSidebarCollapsed, getSelectedLeague, setSelectedLeague } from "../store.js";
+import { brandMarkSvg } from "./brandMark.js";
 
 const ICONS = {
   matches: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7l3 2.2-1.2 3.5h-3.6L9 9.2 12 7zm0 0v-3m-6 5.8L3phi"/></svg>',
@@ -8,7 +9,7 @@ const ICONS = {
   standings: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-8m4 8H2"/></svg>',
   news: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="15" height="16" rx="2"/><path d="M18 8h2a1 1 0 011 1v9a2 2 0 01-2 2H6M7 8h7m-7 4h7m-7 4h4"/></svg>',
   collapse: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 5l-7 7 7 7M20 5l-7 7 7 7"/></svg>',
-  brand: '<svg width="34" height="34" viewBox="0 0 64 64" role="img" aria-label="NinetyPlus"><defs><linearGradient id="npSideGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00F0FF"/><stop offset=".55" stop-color="#8B5CF6"/><stop offset="1" stop-color="#EC4899"/></linearGradient></defs><rect x="2.5" y="2.5" width="59" height="59" rx="14" fill="#07090F" stroke="url(#npSideGrad)" stroke-width="3"/><g fill="none" stroke-linecap="square"><circle cx="15.5" cy="27.5" r="5" stroke="#FFFFFF" stroke-width="4.25"/><path d="M20.5 27.5V37q0 5-5 5" stroke="#FFFFFF" stroke-width="4.25"/><ellipse cx="30.5" cy="32" rx="5" ry="10" stroke="#00F0FF" stroke-width="4.25"/><path d="M48 26v12M42 32h12" stroke="#EC4899" stroke-width="4.25"/></g></svg>',
+  brand: brandMarkSvg("npSide", 34),
 };
 ICONS.matches = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8l2.7 2-1 3.2h-3.4l-1-3.2L12 8zM12 3v5m6.5 4L15 11M5.5 12L9 11"/></svg>';
 
@@ -27,22 +28,22 @@ function favCardHtml() {
     return `<div class="pp-side-extra glass rounded-2xl p-3">
       <p class="text-[11px] uppercase tracking-[0.14em] text-slate-400 font-display">${esc(t("nav.myClub"))}</p>
       <p class="text-sm text-slate-300 mt-1.5 leading-snug">${esc(t("nav.noClub"))}</p>
-      <button type="button" data-act="set-club" class="mt-2.5 w-full text-sm font-semibold rounded-xl px-3 py-2 text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110 transition">${esc(t("nav.setMyClub"))}</button>
+      <button type="button" data-act="set-club" class="mt-2.5 w-full text-sm font-semibold rounded-xl px-3 py-2 text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("nav.setMyClub"))}</button>
     </div>`;
   }
   return `<div class="pp-side-extra glass rounded-2xl p-3">
     <div class="flex items-center justify-between">
       <p class="text-[11px] uppercase tracking-[0.14em] text-slate-400 font-display">${esc(t("nav.myClub"))}</p>
-      <button type="button" data-act="clear-club" title="${esc(t("nav.removeClub"))}" aria-label="${esc(t("nav.removeClub"))}" class="text-slate-500 hover:text-[#FF2E63] transition text-base leading-none px-1">×</button>
+      <button type="button" data-act="clear-club" title="${esc(t("nav.removeClub"))}" aria-label="${esc(t("nav.removeClub"))}" class="text-slate-500 hover:text-[#EF4444] transition text-base leading-none px-1">×</button>
     </div>
     <a href="#club/${esc(fav.leagueSlug)}/${esc(fav.id)}" class="flex items-center gap-2.5 mt-2 group">
       ${fav.logo ? `<img src="${esc(fav.logo)}" alt="" class="w-9 h-9 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
       <span class="min-w-0">
-        <span class="block text-sm font-semibold text-white truncate group-hover:text-[#00F0FF] transition">${esc(fav.name)}</span>
+        <span class="block text-sm font-semibold text-white truncate group-hover:text-[#E5B84B] transition">${esc(fav.name)}</span>
         <span class="block text-[11px] text-slate-400 truncate">${esc(fav.leagueSlug ? leagueNameFor(fav.leagueSlug) : (fav.leagueName || ""))}</span>
       </span>
     </a>
-    <button type="button" data-act="set-club" class="mt-2.5 w-full text-xs font-semibold rounded-xl px-3 py-2 border border-white/10 text-slate-300 hover:border-[#00F0FF]/50 hover:text-white transition">${esc(t("nav.changeClub"))}</button>
+    <button type="button" data-act="set-club" class="mt-2.5 w-full text-xs font-semibold rounded-xl px-3 py-2 border border-white/10 text-slate-300 hover:border-[#E5B84B]/50 hover:text-white transition">${esc(t("nav.changeClub"))}</button>
   </div>`;
 }
 
@@ -51,8 +52,8 @@ function apiStatusHtml() {
   const map = {
     idle: { dot: "bg-slate-500", text: t("status.idle") },
     loading: { dot: "bg-amber-400 animate-pulse", text: t("status.connecting") },
-    ok: { dot: "bg-[#10B981]", text: t("status.live") },
-    error: { dot: "bg-[#FF2E63]", text: t("status.offline") },
+    ok: { dot: "bg-[#22C55E]", text: t("status.live") },
+    error: { dot: "bg-[#EF4444]", text: t("status.offline") },
   };
   const m = map[state] || map.idle;
   const time = updatedAt ? ` · ${formatLocalTime(updatedAt)}` : "";
@@ -84,7 +85,8 @@ export function renderSidebar(root) {
 
       <nav class="px-3 pt-4 space-y-1" aria-label="Main sections">
         ${NAV.map((n) => `
-          <a href="${esc(n.href)}" data-nav="${esc(n.route)}" title="${esc(t(n.key))}" class="pp-nav-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${n.route === activeRoute ? "bg-[rgba(0,240,255,0.10)] text-white border border-[#00F0FF]/25" : "text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent"}">
+          <a href="${esc(n.href)}" data-nav="${esc(n.route)}" aria-current="${n.route === activeRoute ? "page" : "false"}" title="${esc(t(n.key))}" class="pp-nav-item relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${n.route === activeRoute ? "bg-[rgba(229,184,75,0.12)] text-white border border-[#E5B84B]/30" : "text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent"}">
+            <span class="pp-nav-indicator absolute top-1/2 -translate-y-1/2 start-0 w-[3px] h-5 rounded-full bg-[#E5B84B] ${n.route === activeRoute ? "" : "hidden"}" aria-hidden="true"></span>
             <span class="shrink-0">${n.icon}</span>
             <span class="pp-side-label">${esc(t(n.key))}</span>
           </a>`).join("")}
@@ -112,11 +114,13 @@ export function renderSidebar(root) {
   const refreshNav = () => {
     root.querySelectorAll("[data-nav]").forEach((a) => {
       const on = a.dataset.nav === activeRoute;
-      a.className = a.className.replace(/bg-\[rgba\(0,240,255,0\.10\)\] text-white border border-\[#00F0FF\]\/25|text-slate-400 hover:text-white hover:bg-white\/\[0\.04\] border border-transparent/g, "").trim();
-      a.classList.toggle("bg-[rgba(0,240,255,0.10)]", on);
+      a.className = a.className.replace(/bg-\[rgba\(229,184,75,0\.1[02]\)\] text-white border border-\[#E5B84B\]\/(?:25|30)|text-slate-400 hover:text-white hover:bg-white\/\[0\.04\] border border-transparent/g, "").trim();
+      a.classList.toggle("bg-[rgba(229,184,75,0.12)]", on);
       a.classList.toggle("text-white", on);
-      a.classList.toggle("border-[#00F0FF]/25", on);
+      a.classList.toggle("border-[#E5B84B]/30", on);
       a.classList.toggle("text-slate-400", !on);
+      a.setAttribute("aria-current", on ? "page" : "false");
+      a.querySelector(".pp-nav-indicator")?.classList.toggle("hidden", !on);
     });
   };
   window.addEventListener("pp:route-changed", (e) => { activeRoute = e.detail?.route || "matches"; refreshNav(); });

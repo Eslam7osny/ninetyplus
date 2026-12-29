@@ -3,6 +3,7 @@ import { isSoundMuted, setSoundMuted } from "./goalToast.js";
 import { getLang, leagueNameFor, setLang, t } from "../i18n.js";
 import { getTheme, setTheme } from "../store.js";
 import { filterBySearch, normalizeSearch, prepareSearchText, scoreSearch } from "../utils/search.js";
+import { brandMarkSvg } from "./brandMark.js";
 
 const SOUND_ON_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>';
 const SOUND_OFF_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
@@ -39,39 +40,68 @@ export function renderHeader(root) {
   if (!root) return;
   root.innerHTML = `
   <div class="sticky top-0 z-20 glass-strong border-b border-white/[0.08]">
-    <div class="flex items-center gap-1.5 sm:gap-3 px-2.5 sm:px-5 h-16 max-w-[1400px] mx-auto min-w-0">
-      <button type="button" data-act="open-drawer" aria-label="Open menu" class="lg:hidden shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
+    <div class="flex items-center gap-1.5 md:gap-3 px-2.5 md:px-5 h-16 max-w-[1400px] mx-auto min-w-0">
+      <button type="button" data-act="open-drawer" aria-label="Open menu" class="hidden md:grid lg:hidden shrink-0 w-9 h-9 lg:w-10 lg:h-10 place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <h1 id="pp-page-title" class="font-display font-bold text-sm sm:text-lg tracking-wide text-white truncate min-w-0 shrink">${esc(t("header.page.matches"))}</h1>
-      <span id="pp-live-chip" class="hidden items-center gap-1.5 text-[11px] font-display font-semibold text-[#FF2E63] border border-[#FF2E63]/40 rounded-full px-2 py-0.5 shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>LIVE</span>
+      <span class="flex md:hidden items-center gap-2 min-w-0 shrink-0" aria-hidden="true">${brandMarkSvg("npHdr", 30)}<span class="font-display font-bold text-lg tracking-wide text-white leading-none">90<span class="text-[#E5B84B]">+</span></span></span>
+      <h1 id="pp-page-title" class="hidden md:block font-display font-bold text-base lg:text-lg tracking-wide text-white truncate min-w-0 shrink">${esc(t("header.page.matches"))}</h1>
+      <span id="pp-live-chip" class="hidden max-md:hidden items-center gap-1.5 text-[11px] font-display font-semibold text-[#EF4444] border border-[#EF4444]/40 rounded-full px-2 py-0.5 shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>LIVE</span>
 
-      <button type="button" data-act="open-search" aria-label="${esc(t("header.searchPlaceholder"))}" class="ml-auto shrink-0 sm:shrink flex items-center justify-center sm:justify-start gap-2.5 w-9 h-9 sm:w-auto sm:h-auto sm:flex-1 sm:max-w-md rounded-xl border border-white/10 bg-white/[0.04] hover:border-[#00F0FF]/40 transition px-0 py-0 sm:px-3 sm:py-2 text-left text-sm text-slate-400 min-w-0">
+      <button type="button" data-act="open-search" aria-label="${esc(t("header.searchPlaceholder"))}" class="ml-auto shrink-0 md:shrink flex items-center justify-center md:justify-start gap-2.5 w-9 h-9 md:w-auto md:h-auto md:flex-1 md:max-w-md rounded-xl border border-white/10 bg-white/[0.04] hover:border-[#E5B84B]/40 transition px-0 py-0 md:px-3 md:py-2 text-left text-sm text-slate-400 min-w-0">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <span class="hidden sm:block truncate">${esc(t("header.searchPlaceholder"))}</span>
-        <kbd class="ml-auto shrink-0 text-[10px] font-display border border-white/15 rtl:ml-0 rtl:mr-auto rounded px-1.5 py-0.5 text-slate-400 hidden sm:block">Ctrl K</kbd>
+        <span class="hidden md:block truncate">${esc(t("header.searchPlaceholder"))}</span>
+        <kbd class="ml-auto shrink-0 text-[10px] font-display border border-white/15 rtl:ml-0 rtl:mr-auto rounded px-1.5 py-0.5 text-slate-400 hidden lg:block">Ctrl K</kbd>
       </button>
 
-      <button type="button" data-theme-toggle class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle theme">
+      <button type="button" data-act="open-settings" aria-label="${esc(t("header.settings"))}" aria-expanded="false" aria-haspopup="true" class="md:hidden shrink-0 w-9 h-9 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-[#E5B84B]/40 hover:text-white transition">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>
+      </button>
+
+      <button type="button" data-theme-toggle class="hidden md:grid shrink-0 w-9 h-9 lg:w-10 lg:h-10 place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle theme">
         <span data-theme-icon aria-hidden="true" class="grid place-items-center"></span>
       </button>
-      <button type="button" data-lang-toggle class="shrink-0 h-9 sm:h-10 min-w-9 px-2 sm:px-2.5 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition font-display text-xs" aria-label="Language">
-        <span><span data-lang-en>EN</span><span data-lang-sep class="text-slate-600 mx-0.5">/</span><span data-lang-ar>عربي</span></span>
+      <button type="button" data-lang-toggle class="hidden md:grid shrink-0 h-9 lg:h-10 min-w-9 px-2 lg:px-2.5 place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition font-display text-xs" aria-label="Language">
+        <span><span data-lang-en>EN</span><span data-lang-sep class="text-slate-600 mx-0.5 hidden lg:inline">/</span><span data-lang-ar>عربي</span></span>
       </button>
-      <button type="button" data-sound-toggle aria-pressed="false" title="Goal sounds" class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle goal sound">
+      <button type="button" data-sound-toggle aria-pressed="false" title="Goal sounds" class="hidden md:grid shrink-0 w-9 h-9 lg:w-10 lg:h-10 place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle goal sound">
         <span data-sound-icon aria-hidden="true" class="grid place-items-center"></span>
       </button>
-      <button type="button" data-act="refresh" title="${esc(t("header.refresh"))}" aria-label="${esc(t("header.refresh"))}" class="shrink-0 w-9 h-9 sm:w-auto sm:h-auto grid sm:flex place-items-center items-center gap-2 rounded-xl px-0 py-0 sm:px-3 sm:py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">
+      <button type="button" data-act="refresh" title="${esc(t("header.refresh"))}" aria-label="${esc(t("header.refresh"))}" class="hidden md:flex shrink-0 w-9 h-9 lg:w-auto lg:h-auto place-items-center items-center gap-2 rounded-xl px-0 py-0 lg:px-3 lg:py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:bg-[#F0C965] transition">
         <svg id="pp-refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
-        <span class="hidden md:inline">${esc(t("header.refresh"))}</span>
+        <span class="hidden lg:inline">${esc(t("header.refresh"))}</span>
       </button>
     </div>
+  </div>
+
+  <div id="pp-settings-scrim" class="fixed inset-0 z-30 bg-black/50 hidden md:hidden"></div>
+  <div id="pp-settings-popover" class="fixed inset-x-3 top-[72px] z-40 md:hidden hidden glass-strong rounded-2xl p-2 pp-enter shadow-2xl" role="dialog" aria-label="${esc(t("header.settings"))}">
+    <p class="px-3 pt-2 pb-1 text-[11px] uppercase tracking-[0.14em] text-slate-500 font-display" data-settings-title>${esc(t("header.settings"))}</p>
+    <button type="button" data-set-theme class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm text-slate-200 hover:bg-white/5 transition">
+      <span data-set-theme-icon class="shrink-0 grid place-items-center w-8 h-8 rounded-lg border border-white/10 text-slate-300" aria-hidden="true"></span>
+      <span data-set-theme-label class="font-medium"></span>
+      <span data-set-theme-value class="ml-auto text-xs font-display font-semibold text-[#E5B84B]"></span>
+    </button>
+    <button type="button" data-set-lang class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm text-slate-200 hover:bg-white/5 transition">
+      <span class="shrink-0 grid place-items-center w-8 h-8 rounded-lg border border-white/10 text-slate-300" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg></span>
+      <span data-set-lang-label class="font-medium"></span>
+      <span data-set-lang-value class="ml-auto text-xs font-display font-semibold text-[#E5B84B]"></span>
+    </button>
+    <button type="button" data-set-sound aria-pressed="false" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm text-slate-200 hover:bg-white/5 transition">
+      <span data-set-sound-icon class="shrink-0 grid place-items-center w-8 h-8 rounded-lg border border-white/10 text-slate-300" aria-hidden="true"></span>
+      <span data-set-sound-label class="font-medium"></span>
+      <span data-set-sound-value class="ml-auto text-xs font-display font-semibold text-[#E5B84B]"></span>
+    </button>
+    <button type="button" data-set-refresh class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm text-slate-200 hover:bg-white/5 transition">
+      <span class="shrink-0 grid place-items-center w-8 h-8 rounded-lg border border-white/10 text-slate-300" aria-hidden="true"><svg data-set-refresh-icon width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg></span>
+      <span data-set-refresh-label class="font-medium"></span>
+    </button>
   </div>
 
   <div id="pp-search-overlay" class="fixed inset-0 z-50 hidden items-start justify-center px-3 pt-[8vh] bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Global search">
     <div class="glass-strong rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden pp-enter">
       <div class="flex items-center gap-3 px-4 py-3.5 border-b border-white/10">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#00F0FF" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E5B84B" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="pp-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(t("header.searchInputPlaceholder"))}" class="flex-1 bg-transparent outline-none text-[15px] text-white placeholder:text-slate-500 min-w-0">
         <kbd class="text-[10px] font-display border border-white/15 rounded px-1.5 py-0.5 text-slate-400">ESC</kbd>
       </div>
@@ -79,13 +109,50 @@ export function renderHeader(root) {
       <p class="px-4 py-2.5 border-t border-white/[0.07] text-[11px] text-slate-500">${esc(t("omni.tip"))}</p>
     </div>
   </div>
-  <div id="pp-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden glass-strong rounded-xl px-4 py-2.5 text-sm text-white shadow-2xl border border-[#00F0FF]/30"></div>`;
+  <div id="pp-toast" class="fixed bottom-24 md:bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden glass-strong rounded-xl px-4 py-2.5 text-sm text-white shadow-2xl border border-[#E5B84B]/30"></div>`;
 
   const overlay = root.querySelector("#pp-search-overlay");
   const input = root.querySelector("#pp-search-input");
   const resultsEl = root.querySelector("#pp-search-results");
   const toast = root.querySelector("#pp-toast");
   const refreshIcon = root.querySelector("#pp-refresh-icon");
+  const settingsPop = root.querySelector("#pp-settings-popover");
+  const settingsScrim = root.querySelector("#pp-settings-scrim");
+  const settingsBtn = root.querySelector('[data-act="open-settings"]');
+  function isSettingsOpen() { return settingsPop && !settingsPop.classList.contains("hidden"); }
+  function openSettings() {
+    if (!settingsPop) return;
+    paintSettings();
+    settingsPop.classList.remove("hidden");
+    settingsScrim?.classList.remove("hidden");
+    settingsBtn?.setAttribute("aria-expanded", "true");
+  }
+  function closeSettings() {
+    settingsPop?.classList.add("hidden");
+    settingsScrim?.classList.add("hidden");
+    settingsBtn?.setAttribute("aria-expanded", "false");
+  }
+  function paintSettings() {
+    if (!settingsPop) return;
+    const light = getTheme() === "light";
+    const themeIcon = settingsPop.querySelector("[data-set-theme-icon]");
+    if (themeIcon) themeIcon.innerHTML = light ? MOON_ICON : SUN_ICON;
+    const setText = (sel, val) => { const el = settingsPop.querySelector(sel); if (el) el.textContent = val; };
+    setText("[data-settings-title]", t("header.settings"));
+    setText("[data-set-theme-label]", t("header.theme"));
+    setText("[data-set-theme-value]", light ? t("header.lightMode") : t("header.darkMode"));
+    setText("[data-set-lang-label]", t("header.language"));
+    setText("[data-set-lang-value]", getLang() === "ar" ? "العربية" : "English");
+    setText("[data-set-sound-label]", t("header.sound"));
+    setText("[data-set-sound-value]", isSoundMuted() ? t("header.soundOff") : t("header.soundOn"));
+    setText("[data-set-refresh-label]", t("header.refresh"));
+    const soundIcon = settingsPop.querySelector("[data-set-sound-icon]");
+    if (soundIcon) soundIcon.innerHTML = isSoundMuted() ? SOUND_OFF_ICON : SOUND_ON_ICON;
+    settingsPop.querySelector("[data-set-sound]")?.setAttribute("aria-pressed", String(!isSoundMuted()));
+    settingsPop.setAttribute("aria-label", t("header.settings"));
+    settingsBtn?.setAttribute("aria-label", t("header.settings"));
+  }
+  settingsScrim?.addEventListener("click", closeSettings);
   let clubIndex = null;
   let clubIndexPromise = null;
   const playerSearchCache = new Map(); // league:team:id -> prepared search text (bounded)
@@ -146,8 +213,8 @@ export function renderHeader(root) {
   function setActive(idx) {
     activeIdx = idx;
     resultsEl.querySelectorAll("[data-result]").forEach((el, i) => {
-      el.style.background = i === idx ? "rgba(0,240,255,0.09)" : "";
-      el.style.borderColor = i === idx ? "rgba(0,240,255,0.35)" : "transparent";
+      el.style.background = i === idx ? "rgba(229,184,75,0.09)" : "";
+      el.style.borderColor = i === idx ? "rgba(229,184,75,0.35)" : "transparent";
     });
   }
 
@@ -160,8 +227,8 @@ export function renderHeader(root) {
       const i = actions.length - 1;
       return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
         <span class="live-dot w-2 h-2 rounded-full shrink-0"></span>
-        <span class="text-sm text-white font-medium">${esc(m.home.shortName)} <span class="text-[#00F0FF] font-display">${esc(m.home.score ?? 0)}–${esc(m.away.score ?? 0)}</span> ${esc(m.away.shortName)}</span>
-        <span class="ml-auto text-[11px] font-display text-[#FF2E63]">${esc(m.displayClock || m.statusDetail)}</span></button>`;
+        <span class="text-sm text-white font-medium">${esc(m.home.shortName)} <span class="text-[#E5B84B] font-display">${esc(m.home.score ?? 0)}–${esc(m.away.score ?? 0)}</span> ${esc(m.away.shortName)}</span>
+        <span class="ml-auto text-[11px] font-display text-[#EF4444]">${esc(m.displayClock || m.statusDetail)}</span></button>`;
     });
     resultsEl.innerHTML = `
       <div class="px-3 py-3 text-sm text-slate-400 leading-relaxed">
@@ -222,7 +289,7 @@ export function renderHeader(root) {
         actions.push(() => jumpToMatch(m));
         const i = actions.length - 1;
         const score = m.status === "upcoming" ? formatLocalTime(m.dateISO) : `${m.home.score ?? 0}–${m.away.score ?? 0}`;
-        const chip = m.status === "live" ? `<span class="text-[#FF2E63] font-display">${esc(m.displayClock || "LIVE")}</span>` : m.status === "finished" ? `<span class="text-slate-500 font-display">${esc(m.statusDetail)}</span>` : `<span class="text-slate-400">${esc(score)}</span>`;
+        const chip = m.status === "live" ? `<span class="text-[#EF4444] font-display">${esc(m.displayClock || "LIVE")}</span>` : m.status === "finished" ? `<span class="text-slate-500 font-display">${esc(m.statusDetail)}</span>` : `<span class="text-slate-400">${esc(score)}</span>`;
         return `<button type="button" data-result="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
           ${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" class="w-6 h-6 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
           <span class="text-sm text-slate-200 truncate">${hl(m.home.shortName, q)} <span class="text-slate-500">${esc(t("common.vs"))}</span> ${hl(m.away.shortName, q)}</span>
@@ -271,7 +338,7 @@ export function renderHeader(root) {
         const idx = actions.length;
         actions.push(() => { closeSearch(); location.hash = `#player/${leagueSlugP}/${teamIdP}/${p.id}`; });
         return `<button type="button" data-result="${idx}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-          <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#00F0FF] shrink-0">${esc(p.position || "?")}</span>
+          <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#E5B84B] shrink-0">${esc(p.position || "?")}</span>
           <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(p.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(teamNameP)}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</span></span></button>`;
       });
 
@@ -303,6 +370,7 @@ export function renderHeader(root) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); isOpen() ? closeSearch() : openSearch(); }
     if (e.key === "Escape" && isOpen()) closeSearch();
+    if (e.key === "Escape" && isSettingsOpen()) closeSettings();
   });
   window.addEventListener("pp:open-search", openSearch);
 
@@ -316,7 +384,7 @@ export function renderHeader(root) {
     icon.innerHTML = muted ? SOUND_OFF_ICON : SOUND_ON_ICON;
   }
   paintSoundToggle();
-  window.addEventListener("pp:sound-changed", paintSoundToggle);
+  window.addEventListener("pp:sound-changed", () => { paintSoundToggle(); paintSettings(); });
 
   function paintThemeToggle() {
     const toggle = root.querySelector("[data-theme-toggle]");
@@ -332,24 +400,38 @@ export function renderHeader(root) {
     const sep = root.querySelector("[data-lang-sep]");
     if (!en || !ar) return;
     const isAr = getLang() === "ar";
-    // <640px shows only the active language (inactive + separator hidden) so
-    // the toggle stays compact alongside theme/sound/refresh/search.
-    en.className = isAr ? "text-slate-500 hidden sm:inline" : "text-white font-bold";
-    ar.className = isAr ? "text-white font-bold" : "text-slate-500 hidden sm:inline";
-    if (sep) sep.className = "text-slate-600 mx-0.5 hidden sm:inline";
+    // <1024px (desktop toggle visible only >=768px) shows only the active
+    // language, keeping the pill compact next to search/theme/sound/refresh.
+    en.className = isAr ? "text-slate-500 hidden lg:inline" : "text-white font-bold";
+    ar.className = isAr ? "text-white font-bold" : "text-slate-500 hidden lg:inline";
+    if (sep) sep.className = "text-slate-600 mx-0.5 hidden lg:inline";
   }
   paintThemeToggle();
   paintLangToggle();
-  window.addEventListener("pp:theme-changed", paintThemeToggle);
-  window.addEventListener("pp:lang-changed", paintLangToggle);
+  paintSettings();
+  window.addEventListener("pp:theme-changed", () => { paintThemeToggle(); paintSettings(); });
+  window.addEventListener("pp:lang-changed", () => { paintLangToggle(); paintSettings(); });
 
   root.addEventListener("click", (e) => {
+    if (e.target.closest("[data-set-theme]")) { setTheme(getTheme() === "light" ? "dark" : "light"); paintThemeToggle(); paintSettings(); return; }
+    if (e.target.closest("[data-set-lang]")) { setLang(getLang() === "ar" ? "en" : "ar"); paintLangToggle(); paintSettings(); return; }
+    if (e.target.closest("[data-set-sound]")) { setSoundMuted(!isSoundMuted()); paintSoundToggle(); paintSettings(); return; }
+    if (e.target.closest("[data-set-refresh]")) {
+      if (!tryManualRefresh()) return;
+      refreshIcon?.classList.add("pp-spinning");
+      root.querySelector("[data-set-refresh-icon]")?.classList.add("pp-spinning");
+      window.dispatchEvent(new CustomEvent("pp:refresh"));
+      setTimeout(() => { refreshIcon?.classList.remove("pp-spinning"); root.querySelector("[data-set-refresh-icon]")?.classList.remove("pp-spinning"); }, 1200);
+      closeSettings();
+      return;
+    }
     if (e.target.closest("[data-theme-toggle]")) { setTheme(getTheme() === "light" ? "dark" : "light"); paintThemeToggle(); return; }
     if (e.target.closest("[data-lang-toggle]")) { setLang(getLang() === "ar" ? "en" : "ar"); paintLangToggle(); return; }
     if (e.target.closest("[data-sound-toggle]")) { setSoundMuted(!isSoundMuted()); paintSoundToggle(); return; }
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     if (btn.dataset.act === "open-search") openSearch();
+    else if (btn.dataset.act === "open-settings") { isSettingsOpen() ? closeSettings() : openSettings(); }
     else if (btn.dataset.act === "open-drawer") document.body.classList.toggle("pp-drawer-open");
     else if (btn.dataset.act === "refresh") {
       if (!tryManualRefresh()) return; // 3s cooldown — ignore rapid-click spam
@@ -360,7 +442,11 @@ export function renderHeader(root) {
   });
   let currentRoute = "matches";
   window.addEventListener("pp:route-changed", (e) => {
-    currentRoute = e.detail?.route || "matches";
+    // Close the settings sheet on real navigation only — a language toggle
+    // re-renders the current route, which must not dismiss the open sheet.
+    const nextRoute = e.detail?.route || "matches";
+    if (nextRoute !== currentRoute) closeSettings();
+    currentRoute = nextRoute;
     const titleEl = root.querySelector("#pp-page-title");
     if (titleEl) titleEl.textContent = t(TITLE_KEYS[currentRoute] || "header.page.matches");
   });
@@ -377,6 +463,7 @@ export function renderHeader(root) {
     paintSoundToggle();
     paintThemeToggle();
     paintLangToggle();
+    paintSettings();
     if (isOpen()) renderIdle();
   });
   window.addEventListener("pp:live-count", (e) => {

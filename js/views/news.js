@@ -35,14 +35,14 @@ export function mountNews(root) {
           const slug = l === "All" ? "All" : l.slug;
           const label = l === "All" ? t("news.allLeagues") : leagueShortFor(l.slug);
           const active = leagueFilter === slug;
-          return `<button type="button" data-news-league="${esc(slug)}" aria-pressed="${active}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${active ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}">${l !== "All" ? `<span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>` : ""}${esc(label)}</button>`;
+          return `<button type="button" data-news-league="${esc(slug)}" aria-pressed="${active}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${active ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}">${l !== "All" ? `<span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>` : ""}${esc(label)}</button>`;
         }).join("")}
-        <button type="button" data-news-refresh class="ml-auto flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#00F0FF]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
+        <button type="button" data-news-refresh class="ml-auto flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#E5B84B]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
           <svg class="${loading ? "pp-spinning" : ""}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>${esc(t("common.refresh"))}
         </button>
       </div>
       <div class="flex flex-wrap gap-1.5 mt-3" role="group" aria-label="Category filter">
-        ${Object.keys(CATEGORIES).map((c) => `<button type="button" data-news-category="${esc(c)}" aria-pressed="${category === c}" class="rounded-full px-3 py-1.5 text-xs font-display font-semibold border transition ${category === c ? "bg-[#EC4899] border-[#EC4899] text-white" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(CATEGORY_LABEL_KEYS[c]))}</button>`).join("")}
+        ${Object.keys(CATEGORIES).map((c) => `<button type="button" data-news-category="${esc(c)}" aria-pressed="${category === c}" class="rounded-full px-3 py-1.5 text-xs font-display font-semibold border transition ${category === c ? "bg-[#93A5BB] border-[#93A5BB] text-white" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(CATEGORY_LABEL_KEYS[c]))}</button>`).join("")}
       </div>
     </div>`;
 
@@ -50,7 +50,7 @@ export function mountNews(root) {
     if (loading && !articles.length) {
       body = `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5" aria-label="Loading news">${[1, 2, 3, 4, 5, 6].map(() => `<div class="glass rounded-2xl overflow-hidden"><div class="pp-skeleton h-36"></div><div class="p-4"><div class="pp-skeleton h-4 w-3/4 rounded"></div><div class="pp-skeleton h-3 w-full rounded mt-2"></div><div class="pp-skeleton h-3 w-2/3 rounded mt-1.5"></div></div></div>`).join("")}</div>`;
     } else if (error && !articles.length) {
-      body = `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("news.unavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("news.unavailableHint"))}</p><button type="button" data-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
+      body = `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("news.unavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("news.unavailableHint"))}</p><button type="button" data-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
     } else {
       const visible = articles.filter((a) => matchesCategory(a, category));
       if (!visible.length) {
@@ -60,14 +60,14 @@ export function mountNews(root) {
           const league = leagueBySlug(a.leagueSlug);
           const imgSrc = safeHttpsUrl(a.image);
           const linkHref = safeHttpsUrl(a.link);
-          const card = `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col group hover:border-[#00F0FF]/35 transition">
+          const card = `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col group hover:border-[#E5B84B]/35 transition">
             ${imgSrc ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" decoding="async" class="w-full h-36 object-cover">` : `<span class="w-full h-36 grid place-items-center font-display font-bold text-2xl" style="background:linear-gradient(135deg, ${league.accent}26, transparent); color:${league.accent}">${esc(league.short)}</span>`}
             <div class="p-4 flex flex-col flex-1">
               <span class="self-start text-[10px] font-display font-bold px-2 py-0.5 rounded-full border" style="color:${league.accent};border-color:${league.accent}55">${esc(leagueShortFor(a.leagueSlug))}</span>
               <h3 class="font-display font-bold text-white leading-snug mt-2.5">${esc(a.headline)}</h3>
               ${a.description ? `<p class="text-sm text-slate-400 leading-relaxed mt-1.5 line-clamp-3">${esc(a.description)}</p>` : ""}
               <p class="text-[11px] text-slate-500 mt-auto pt-3">${esc(formatDateLabel(localYYYYMMDDOfISO(a.published) || ""))} · <span class="pp-ltr">${esc(formatLocalTime(a.published))}</span> ${esc(t("common.local"))}</p>
-              ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#00F0FF] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
+              ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#E5B84B] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
             </div></article>`;
           return card;
         }).join("");

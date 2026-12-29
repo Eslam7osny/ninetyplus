@@ -64,7 +64,7 @@ export function initGoalToasts() {
     const scorer = scorerSide === "home" ? match.home : match.away;
     const el = document.createElement("div");
     el.className = "pp-goal-toast pointer-events-auto glass-strong rounded-2xl p-3 flex items-center gap-3 cursor-pointer border-l-4 shadow-2xl";
-    el.style.borderLeftColor = "#10B981";
+    el.style.borderLeftColor = "#22C55E";
     el.style.transition = "opacity .35s ease, transform .35s ease";
     el.setAttribute("role", "button");
     el.setAttribute("tabindex", "0");
@@ -72,7 +72,7 @@ export function initGoalToasts() {
     el.innerHTML = `
       ${scorer.logo ? `<img src="${esc(scorer.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-10 h-10 object-contain shrink-0">` : ""}
       <span class="min-w-0 flex-1">
-        <span class="block font-display font-bold text-[#10B981] tracking-wide leading-none">${esc(t("toast.goal"))}</span>
+        <span class="block font-display font-bold text-[#22C55E] tracking-wide leading-none">${esc(t("toast.goal"))}</span>
         <span class="block text-sm font-semibold text-white truncate mt-1">${esc(scorer.name)}</span>
         <span class="block text-[11px] text-slate-400">${esc(match.home.shortName || match.home.name)} <span class="font-display font-bold text-white pp-ltr">${esc(match.home.score ?? 0)}–${esc(match.away.score ?? 0)}</span> ${esc(match.away.shortName || match.away.name)}${match.displayClock ? ` · <span class="pp-ltr">${esc(match.displayClock)}</span>` : ""}</span>
       </span>

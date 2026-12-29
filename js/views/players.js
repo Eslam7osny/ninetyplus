@@ -10,7 +10,7 @@ import { prepareSearchText, scoreSearch } from "../utils/search.js";
 const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
 const POS_LABEL_KEYS = { All: "common.all", GK: "groups.gkShort", DEF: "groups.defShort", MID: "groups.midShort", FWD: "groups.fwdShort" };
 const POS_KEY = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
-const GROUP_COLORS = ["#00F0FF", "#38BDF8", "#8B5CF6", "#EC4899"];
+const GROUP_COLORS = ["#E5B84B", "#7AA2C4", "#9CA3AF", "#D08C4A"];
 export function mountPlayersExplorer(root) {
   const saved = getPlayersSelection();
   let leagueSlug = TOP5_LEAGUES.some((l) => l.slug === saved?.leagueSlug) ? saved.leagueSlug : "eng.1";
@@ -34,20 +34,20 @@ export function mountPlayersExplorer(root) {
     return `<div class="space-y-3.5">
       <section class="glass rounded-2xl p-3 sm:p-4 pp-enter" aria-label="Players explorer controls">
         <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose league">
-          ${TOP5_LEAGUES.map((l) => `<button type="button" data-players-league="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(leagueShortFor(l.slug))}</button>`).join("")}
+          ${TOP5_LEAGUES.map((l) => `<button type="button" data-players-league="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(leagueShortFor(l.slug))}</button>`).join("")}
           <label class="flex flex-wrap items-center gap-2 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto text-xs text-slate-400">${esc(t("players.club"))}
-            <select id="pp-players-club" aria-label="Choose club" ${loadingTeams || !teams.length ? "disabled" : ""} class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 min-w-0 w-full sm:w-auto flex-1 sm:flex-none max-w-full truncate">
+            <select id="pp-players-club" aria-label="Choose club" ${loadingTeams || !teams.length ? "disabled" : ""} class="rounded-xl border border-white/12 bg-[#16181F] px-2.5 py-2 text-sm text-white outline-none focus:border-[#E5B84B]/50 min-w-0 w-full sm:w-auto flex-1 sm:flex-none max-w-full truncate">
               ${teamOptions || `<option value="">${esc(t("players.loadingClubs"))}</option>`}
             </select>
           </label>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-3">
-          <label class="flex items-center gap-2 flex-1 min-w-0 max-w-full basis-full sm:basis-auto rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 focus-within:border-[#00F0FF]/50 transition">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#00F0FF" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <label class="flex items-center gap-2 flex-1 min-w-0 max-w-full basis-full sm:basis-auto rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 focus-within:border-[#E5B84B]/50 transition">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E5B84B" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             <input id="pp-players-search" type="text" value="${esc(search)}" autocomplete="off" placeholder="${esc(t("players.searchPlaceholder"))}" aria-label="Search players" class="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-slate-500 min-w-0">
           </label>
           <span class="flex flex-wrap gap-1.5" role="group" aria-label="Position filter">
-            ${POS_FILTERS.map((f) => `<button type="button" data-pos-filter="${f}" aria-pressed="${posFilter === f}" class="rounded-full px-3 py-1.5 text-xs font-display font-semibold border transition ${posFilter === f ? "bg-[#8B5CF6] border-[#8B5CF6] text-white" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(POS_LABEL_KEYS[f]))}</button>`).join("")}
+            ${POS_FILTERS.map((f) => `<button type="button" data-pos-filter="${f}" aria-pressed="${posFilter === f}" class="rounded-full px-3 py-1.5 text-xs font-display font-semibold border transition ${posFilter === f ? "bg-[#7C8DA6] border-[#7C8DA6] text-white" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(POS_LABEL_KEYS[f]))}</button>`).join("")}
           </span>
         </div>
       </section>
@@ -58,7 +58,7 @@ export function mountPlayersExplorer(root) {
   function gridHtml() {
     if (loadingTeams) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">${esc(t("players.loadingClubs"))}</p></div>`;
     if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">${esc(t("players.loadingSquad"))}</p></div>`;
-    if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.squadUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("players.squadUnavailableHint"))}</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
+    if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.squadUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("players.squadUnavailableHint"))}</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
     const q = search.trim();
     // _search/_pos are precomputed once at roster load (no per-keystroke
     // normalization/posGroup scans). Smart search folds diacritics/Arabic,
@@ -79,12 +79,12 @@ export function mountPlayersExplorer(root) {
     const cardFor = (p) => {
       const g = p._g;
       const color = GROUP_COLORS[g];
-      return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#00F0FF]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
+      return `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="glass rounded-2xl p-4 relative overflow-hidden group hover:border-[#E5B84B]/40 transition pp-enter block" aria-label="${esc(p.name)} profile">
         <span class="absolute -right-1 -top-3 font-display font-bold text-6xl text-white/[0.06] select-none pointer-events-none" aria-hidden="true">${esc(p.jersey !== "" && p.jersey != null ? p.jersey : "")}</span>
         <span class="relative flex items-start gap-3">
           ${playerAvatarHtml(p, { sizeClass: "w-12 h-12", textClass: "text-base", style: `border:1px solid ${color}`, teamName: team?.name || "" })}
           <span class="min-w-0">
-            <span class="block font-display font-bold text-white leading-tight truncate group-hover:text-[#00F0FF] transition">${esc(p.name)}</span>
+            <span class="block font-display font-bold text-white leading-tight truncate group-hover:text-[#E5B84B] transition">${esc(p.name)}</span>
             <span class="flex items-center gap-1.5 mt-1.5 flex-wrap">
               <span class="text-[10px] font-display font-bold rounded px-1.5 py-0.5 border" style="color:${color};border-color:${color}66">${esc(p.posAbbr || p.position || POS_FILTERS[g + 1])}</span>
               ${p.jersey !== "" && p.jersey != null ? `<span class="text-[10px] font-display text-slate-400 border border-white/12 rounded px-1.5 py-0.5">#${esc(p.jersey)}</span>` : ""}

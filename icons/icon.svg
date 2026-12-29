@@ -1,16 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>90+ — NinetyPlus</title>
   <defs>
-    <linearGradient id="npGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#00F0FF"/>
-      <stop offset=".55" stop-color="#8B5CF6"/>
-      <stop offset="1" stop-color="#EC4899"/>
+    <linearGradient id="npIconBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16181F"/>
+      <stop offset="1" stop-color="#0D0E12"/>
     </linearGradient>
   </defs>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="14" fill="#07090F" stroke="url(#npGrad)" stroke-width="3"/>
-  <g fill="none" stroke-linecap="square">
-    <circle cx="15.5" cy="27.5" r="5" stroke="#FFFFFF" stroke-width="4.25"/>
-    <path d="M20.5 27.5V37q0 5-5 5" stroke="#FFFFFF" stroke-width="4.25"/>
-    <ellipse cx="30.5" cy="32" rx="5" ry="10" stroke="#00F0FF" stroke-width="4.25"/>
-    <path d="M48 26v12M42 32h12" stroke="#EC4899" stroke-width="4.25"/>
+  <!-- Deep matte obsidian squircle with a comfortable mask-safe outer margin -->
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#npIconBg)"/>
+  <!-- Thin inset championship-gold inner border -->
+  <rect x="11" y="11" width="42" height="42" rx="10" fill="none" stroke="#E5B84B" stroke-width="1.5" opacity="0.85"/>
+  <!-- Athletic chamfered "90" in white + bold gold "+" on the same center line -->
+  <g fill="none" stroke="#F8F9FA" stroke-width="4.2" stroke-linejoin="miter" stroke-linecap="square">
+    <path d="M17 22h6.2l2 2v6.6c0 3.2-2.1 5.3-4.8 5.5-2.4.2-4.4-1.9-4.4-5.1V22Z"/>
+    <path d="M25.2 24v13.2c0 3.9-2.3 6.5-5.3 5.8"/>
+    <path d="M32.8 22h4.4l2.5 2.5v16l-2.5 2.5h-4.4l-2.5-2.5v-16Z"/>
+  </g>
+  <g fill="#E5B84B">
+    <path d="M45.25 28.4h3.3v2.45H51v3.3h-2.45v2.45h-3.3v-2.45H42.8v-3.3h2.45Z"/>
   </g>
 </svg>

@@ -17,7 +17,7 @@ function groupOf(p) {
   const g = posGroup(p);
   return g >= 0 && g <= 3 ? g : 2;
 }
-const wdlBadge = (r) => `<span class="w-6 h-6 grid place-items-center rounded-full font-display text-[11px] font-bold shrink-0 ${r === "W" ? "bg-[#10B981] text-[#04121A]" : r === "L" ? "bg-[#FF2E63] text-white" : "bg-white/15 text-slate-200"}">${esc(r)}</span>`;
+const wdlBadge = (r) => `<span class="w-6 h-6 grid place-items-center rounded-full font-display text-[11px] font-bold shrink-0 ${r === "W" ? "bg-[#22C55E] text-[#14161C]" : r === "L" ? "bg-[#EF4444] text-white" : "bg-white/15 text-slate-200"}">${esc(r)}</span>`;
 
 export function mountClub(root, leagueSlug, teamId) {
   let rosterData = null;
@@ -64,9 +64,9 @@ export function mountClub(root, leagueSlug, teamId) {
       : `<span class="text-slate-500">${esc(t("club.rankNA"))}</span>`;
     return `<section class="glass rounded-2xl px-4 sm:px-6 py-5 pp-enter" aria-label="Club header">
       <div class="flex flex-wrap items-center gap-3">
-        <a href="#matches" class="flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#00F0FF]/40 transition"><span aria-hidden="true">←</span> ${esc(t("club.backHub"))}</a>
+        <a href="#matches" class="flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#E5B84B]/40 transition"><span aria-hidden="true">←</span> ${esc(t("club.backHub"))}</a>
         <span class="text-[11px] font-display font-bold px-2 py-1 rounded-full border shrink-0" style="color:${league.accent};border-color:${league.accent}55">${esc(leagueNameFor(leagueSlug))}</span>
-        <button type="button" data-fav-toggle aria-pressed="${favOn}" class="ml-auto flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${favOn ? "bg-[#FFC53D] text-[#1A1200] hover:brightness-110" : "text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110"}">
+        <button type="button" data-fav-toggle aria-pressed="${favOn}" class="ml-auto flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${favOn ? "bg-[#E5B84B] text-[#1A1200] hover:brightness-110" : "text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110"}">
           <span aria-hidden="true">★</span>${favOn ? esc(t("club.isFav")) : esc(t("club.setFav"))}
         </button>
       </div>
@@ -82,7 +82,7 @@ export function mountClub(root, leagueSlug, teamId) {
   }
 
   function tabsHtml() {
-    const tabBtn = (key, label) => `<button type="button" role="tab" data-club-tab="${key}" aria-pressed="${activeTab === key}" class="rounded-full px-4 py-2 text-sm font-medium border transition ${activeTab === key ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${label}</button>`;
+    const tabBtn = (key, label) => `<button type="button" role="tab" data-club-tab="${key}" aria-pressed="${activeTab === key}" class="rounded-full px-4 py-2 text-sm font-medium border transition ${activeTab === key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${label}</button>`;
     return `<div class="flex flex-wrap gap-2" role="tablist" aria-label="Club sections">${tabBtn("roster", t("club.tabRoster"))}${tabBtn("fixtures", t("club.tabFixtures"))}${tabBtn("stats", t("club.tabStatsNews"))}</div>`;
   }
 
@@ -97,7 +97,7 @@ export function mountClub(root, leagueSlug, teamId) {
       const rows = list.map((p) => `<li class="flex items-center gap-3 py-2 border-b border-white/[0.05] last:border-b-0">
         ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: identityName })}
         ${p.flag ? `<img src="${esc(p.flag)}" alt="${esc(p.nationality || "")}" title="${esc(p.nationality || "")}" class="w-5 h-5 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
-        <a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="text-sm text-white font-medium hover:text-[#00F0FF] transition truncate">${esc(p.name)}</a>
+        <a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="text-sm text-white font-medium hover:text-[#E5B84B] transition truncate">${esc(p.name)}</a>
         <span class="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-slate-500">
           ${p.height ? `<span class="hidden sm:inline">${esc(p.height)}</span>` : ""}
           ${p.age !== null && p.age !== undefined ? `<span class="hidden md:inline">${esc(t("players.age"))} ${esc(p.age)}</span>` : ""}
@@ -121,13 +121,13 @@ export function mountClub(root, leagueSlug, teamId) {
     const when = m.status === "upcoming"
       ? `${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || ""))} · ${esc(formatLocalTime(m.dateISO))}`
       : `${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || ""))} · ${esc(m.statusDetail)}`;
-    return `<li><a href="#match/${esc(leagueSlug)}/${esc(m.id)}" class="pp-match-row flex items-center gap-3 px-3 py-3 rounded-xl border border-white/[0.06] hover:border-[#00F0FF]/35">
+    return `<li><a href="#match/${esc(leagueSlug)}/${esc(m.id)}" class="pp-match-row flex items-center gap-3 px-3 py-3 rounded-xl border border-white/[0.06] hover:border-[#E5B84B]/35">
       ${badge || ""}
       <span class="min-w-0 flex items-center gap-2.5">
         ${oppSide.logo ? `<img src="${esc(oppSide.logo)}" alt="" class="w-8 h-8 object-contain shrink-0" loading="lazy" decoding="async">` : ""}
         <span class="min-w-0"><span class="block text-sm font-medium text-white truncate">${esc(isHome ? t("common.vs") : t("common.at"))} ${esc(oppSide.name)}</span><span class="block text-[11px] text-slate-500 truncate">${esc(when)}${m.venue ? ` · ${esc(m.venue)}` : ""}</span></span>
       </span>
-      <span class="ml-auto font-display font-bold pp-ltr ${m.status === "live" ? "text-[#FF2E63]" : "text-white"} shrink-0">${esc(score)}</span>
+      <span class="ml-auto font-display font-bold pp-ltr ${m.status === "live" ? "text-[#EF4444]" : "text-white"} shrink-0">${esc(score)}</span>
     </a></li>`;
   }
 
@@ -153,7 +153,7 @@ export function mountClub(root, leagueSlug, teamId) {
       return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.noFixtures"))}</p></section>`;
     }
     return `<div class="space-y-3.5">
-      ${live.length ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter border-[#FF2E63]/30" style="border-color:rgba(255,46,99,0.3)"><h3 class="font-display font-bold text-[#FF2E63] tracking-wide flex items-center gap-2"><span class="live-dot w-2 h-2 rounded-full"></span>${esc(t("club.liveNow"))}</h3><ol class="list-none mt-3 space-y-2">${live.map((m) => fixtureRow(m, wdlBadge("D"))).join("")}</ol></section>` : ""}
+      ${live.length ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter border-[#EF4444]/30" style="border-color:rgba(239,68,68,0.3)"><h3 class="font-display font-bold text-[#EF4444] tracking-wide flex items-center gap-2"><span class="live-dot w-2 h-2 rounded-full"></span>${esc(t("club.liveNow"))}</h3><ol class="list-none mt-3 space-y-2">${live.map((m) => fixtureRow(m, wdlBadge("D"))).join("")}</ol></section>` : ""}
       <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.last5"))}</h3>
         ${last5.length ? `<ol class="list-none mt-3 space-y-2">${last5.map((m) => fixtureRow(m, wdlBadge(resultOf(m)))).join("")}</ol>` : `<p class="text-sm text-slate-500 mt-2">${esc(t("club.noFinished"))}</p>`}
       </section>
@@ -199,7 +199,7 @@ export function mountClub(root, leagueSlug, teamId) {
           <span class="block text-sm font-semibold text-white truncate">${esc(p.name)}</span>
           <span class="block text-[11px] text-slate-500">${esc(t("standings.goals"))}${row.matches != null ? ` · ${esc(t("matches.count", { n: row.matches }))}` : ""}</span>
         </span>
-        <span class="ml-auto font-display font-bold text-3xl text-[#10B981] shrink-0">${esc(row.value ?? "—")}</span>`;
+        <span class="ml-auto font-display font-bold text-3xl text-[#22C55E] shrink-0">${esc(row.value ?? "—")}</span>`;
       body = p.id
         ? `<a href="#player/${esc(leagueSlug)}/${esc(teamId)}/${esc(p.id)}" class="flex items-center gap-3 rounded-xl hover:bg-white/[0.04] transition min-w-0">${inner}</a>`
         : `<div class="flex items-center gap-3 min-w-0">${inner}</div>`;
@@ -224,14 +224,14 @@ export function mountClub(root, leagueSlug, teamId) {
     const winRate = W !== null && P ? `${Math.round((W / P) * 100)}%` : dash;
     const perMatch = (v) => (v === null || !P ? dash : t("club.perMatch", { v: (v / P).toFixed(2) }));
     const gdText = GD === null ? dash : GD > 0 ? `+${GD}` : String(GD);
-    const gdClass = GD === null ? "text-white" : GD > 0 ? "text-[#10B981]" : GD < 0 ? "text-[#FF2E63]" : "text-white";
+    const gdClass = GD === null ? "text-white" : GD > 0 ? "text-[#22C55E]" : GD < 0 ? "text-[#EF4444]" : "text-white";
     const tiles = [
       kpiTile("club.kpiRank", standingEntry ? `#${standingEntry.rank}` : dash),
       kpiTile("club.kpiPoints", Pts ?? dash),
       kpiTile("club.kpiPlayed", P ?? dash, W !== null ? t("club.recordLine", { w: W ?? dash, d: D ?? dash, l: L ?? dash }) : ""),
       kpiTile("club.kpiWinRate", winRate),
-      kpiTile("club.kpiGoalsFor", GF ?? dash, perMatch(GF), "text-[#00F0FF]"),
-      kpiTile("club.kpiGoalsAgainst", GA ?? dash, perMatch(GA), "text-[#EC4899]"),
+      kpiTile("club.kpiGoalsFor", GF ?? dash, perMatch(GF), "text-[#E5B84B]"),
+      kpiTile("club.kpiGoalsAgainst", GA ?? dash, perMatch(GA), "text-[#93A5BB]"),
       kpiTile("club.kpiGD", gdText, "", gdClass),
       kpiTile("club.kpiCleanSheets", cs ? cs.clean : dash, cs ? t("club.cleanSheetsFrom", { n: cs.counted }) : ""),
     ].join("");
@@ -247,13 +247,13 @@ export function mountClub(root, leagueSlug, teamId) {
     if (!articles.length) {
       return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="text-sm text-slate-400">${esc(t("club.newsEmpty"))}</p></div>`;
     }
-    return `<div class="grid sm:grid-cols-2 gap-3.5">${articles.map((a) => { const imgSrc = safeHttpsUrl(a.image); const linkHref = safeHttpsUrl(a.link); return `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col hover:border-[#00F0FF]/35 transition">
+    return `<div class="grid sm:grid-cols-2 gap-3.5">${articles.map((a) => { const imgSrc = safeHttpsUrl(a.image); const linkHref = safeHttpsUrl(a.link); return `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col hover:border-[#E5B84B]/35 transition">
       ${imgSrc ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" decoding="async" class="w-full h-36 object-cover">` : `<span class="w-full h-36 grid place-items-center font-display font-bold text-2xl" style="background:linear-gradient(135deg, ${league.accent}26, transparent); color:${league.accent}">${esc(league.short)}</span>`}
       <div class="p-4 flex flex-col flex-1">
         <h4 class="font-display font-bold text-white leading-snug">${esc(a.headline)}</h4>
         ${a.description ? `<p class="text-sm text-slate-400 leading-relaxed mt-1.5 line-clamp-3">${esc(a.description)}</p>` : ""}
         <p class="text-[11px] text-slate-500 mt-auto pt-3">${esc(formatDateLabel(localYYYYMMDDOfISO(a.published) || ""))} · <span class="pp-ltr">${esc(formatLocalTime(a.published))}</span> ${esc(t("common.local"))}</p>
-        ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#00F0FF] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
+        ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#E5B84B] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
       </div></article>`; }).join("")}</div>`;
   }
 
@@ -262,7 +262,7 @@ export function mountClub(root, leagueSlug, teamId) {
     if (newsLoading && !clubNews) {
       body = `<div class="grid sm:grid-cols-2 gap-3.5" aria-label="Loading club news">${[1, 2].map(() => `<div class="glass rounded-2xl overflow-hidden"><div class="pp-skeleton h-36"></div><div class="p-4"><div class="pp-skeleton h-4 w-3/4 rounded"></div><div class="pp-skeleton h-3 w-full rounded mt-2"></div></div></div>`).join("")}</div>`;
     } else if (newsError && !clubNews) {
-      body = `<div class="glass rounded-2xl px-5 py-8 text-center pp-enter"><p class="font-display font-bold text-white">${esc(t("club.newsUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("club.newsUnavailableHint"))}</p><button type="button" data-club-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
+      body = `<div class="glass rounded-2xl px-5 py-8 text-center pp-enter"><p class="font-display font-bold text-white">${esc(t("club.newsUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("club.newsUnavailableHint"))}</p><button type="button" data-club-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
     } else {
       body = newsCardsHtml();
     }

@@ -7,6 +7,6 @@
       document.documentElement.dir = "rtl";
     }
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m && t === "light") m.setAttribute("content", "#F4F7FB");
+    if (m && t === "light") m.setAttribute("content", "#F8F9FA");
   } catch (e) { /* storage unavailable */ }
 })();

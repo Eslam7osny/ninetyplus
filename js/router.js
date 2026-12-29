@@ -32,10 +32,10 @@ function parseRoute() {
 
 function placeholderHtml(title, eyebrow, text) {
   return `<section class="glass rounded-2xl px-5 py-12 text-center pp-enter max-w-xl mx-auto mt-6">
-    ${eyebrow ? `<p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#00F0FF]">${esc(eyebrow)}</p>` : ""}
+    ${eyebrow ? `<p class="text-[11px] font-display uppercase tracking-[0.18em] text-[#E5B84B]">${esc(eyebrow)}</p>` : ""}
     <h2 class="font-display font-bold text-white text-2xl mt-2">${esc(title)}</h2>
     <p class="text-sm text-slate-400 mt-2 leading-relaxed">${esc(text)}</p>
-    <a href="#matches" class="inline-block mt-5 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#8B5CF6] hover:brightness-110 transition">${esc(t("notFound.back"))}</a>
+    <a href="#matches" class="inline-block mt-5 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("notFound.back"))}</a>
   </section>`;
 }
 

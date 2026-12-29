@@ -1,5 +1,6 @@
 import { renderSidebar } from "./components/sidebar.js";
 import { renderHeader } from "./components/header.js";
+import { renderBottomNav } from "./components/bottomNav.js";
 import { renderMyClubBanner } from "./components/myClubBanner.js";
 import { initGoalToasts } from "./components/goalToast.js";
 import { applyStaticI18n, initLangFromStorage } from "./i18n.js";
@@ -20,6 +21,7 @@ initLangFromStorage();
 renderSidebar(document.getElementById("sidebar-root"));
 renderHeader(document.getElementById("app-header"));
 renderMyClubBanner(document.getElementById("my-club-banner"));
+renderBottomNav(document.getElementById("bottom-nav-root"));
 initGoalToasts();
 applyStaticI18n();
 const routerCtl = startRouter(document.getElementById("app-view"));

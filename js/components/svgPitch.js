@@ -23,7 +23,7 @@ function mirror(coord, side) { return side === "away" ? { x: 100 - coord.x, y: c
 function pitchLines() {
   const boxD = 118, boxW = 268, sixD = 52, sixW = 132;
   return `
-  <rect x="${PX}" y="${PY}" width="${PWID}" height="${PHEI}" rx="6" fill="rgba(16,185,129,0.05)" stroke="rgba(255,255,255,0.35)" stroke-width="1.6"/>
+  <rect x="${PX}" y="${PY}" width="${PWID}" height="${PHEI}" rx="6" fill="rgba(34,197,94,0.05)" stroke="rgba(255,255,255,0.35)" stroke-width="1.6"/>
   <line x1="${CX}" y1="${PY}" x2="${CX}" y2="${PY + PHEI}" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
   <circle cx="${CX}" cy="${CY}" r="62" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
   <circle cx="${CX}" cy="${CY}" r="3" fill="rgba(255,255,255,0.5)"/>
@@ -75,9 +75,9 @@ function playerMarker(x, y, p, side, href, teamName) {
     <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}</title>
     <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="16"/></clipPath>
     <circle class="pp-node-ring" cx="${x}" cy="${y}" r="16" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
-    <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#04121A">${esc(label)}</text>
+    <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#14161C">${esc(label)}</text>
     ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - 16}" y="${y - 16}" width="32" height="32" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" data-fade-in="1"/>` : ""}
-    ${hasJersey ? `<g class="pp-jersey-pill"><rect x="${x + 6}" y="${y + 8}" width="16" height="11" rx="4" fill="#0E1320" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + 14}" y="${y + 16.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
+    ${hasJersey ? `<g class="pp-jersey-pill"><rect x="${x + 6}" y="${y + 8}" width="16" height="11" rx="4" fill="#16181F" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + 14}" y="${y + 16.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
     <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="rgba(230,234,242,0.92)">${esc(p.shortName || p.name)}</text>
   </g>`;
   return href ? `<a href="${esc(href)}" class="pp-pitch-link">${inner}</a>` : inner;
@@ -169,7 +169,7 @@ function shotMapSvg(data) {
   const pts = coordinatedEvents(data);
   let svg = pitchLines();
   for (const p of pts) {
-    const stroke = p.teamSide === "home" ? "#00F0FF" : "#EC4899";
+    const stroke = p.teamSide === "home" ? "#E5B84B" : "#93A5BB";
     svg += `<g><title>${esc(p.minute)} ${esc(p.participants?.[0] || "")}${p.penalty ? " (penalty)" : ""}${p.ownGoal ? " (own goal)" : ""} — ${esc(p.shortText)}</title>
       <circle cx="${plotX(p.point.x)}" cy="${plotY(p.point.y)}" r="11" fill="rgba(7,9,15,0.55)" stroke="${stroke}" stroke-width="2.2"/>
       <circle cx="${plotX(p.point.x)}" cy="${plotY(p.point.y)}" r="3.2" fill="${stroke}"/>
@@ -181,9 +181,9 @@ function shotMapSvg(data) {
 
 function pitchSvg(data, mode) {
   const defs = `<defs>
-    <linearGradient id="ppHomeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00F0FF"/><stop offset="1" stop-color="#0EA5C9"/></linearGradient>
-    <linearGradient id="ppAwayGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EC4899"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
-    <radialGradient id="ppHeatGrad"><stop offset="0" stop-color="rgba(255,214,64,0.85)"/><stop offset="0.45" stop-color="rgba(255,84,112,0.55)"/><stop offset="1" stop-color="rgba(255,46,99,0)"/></radialGradient>
+    <linearGradient id="ppHomeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E5B84B"/><stop offset="1" stop-color="#C9962E"/></linearGradient>
+    <linearGradient id="ppAwayGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93A5BB"/><stop offset="1" stop-color="#7C8DA6"/></linearGradient>
+    <radialGradient id="ppHeatGrad"><stop offset="0" stop-color="rgba(255,214,64,0.85)"/><stop offset="0.45" stop-color="rgba(255,84,112,0.55)"/><stop offset="1" stop-color="rgba(239,68,68,0)"/></radialGradient>
   </defs>`;
   let body = "";
   if (mode === "heatmap") body = heatmapSvg(data);
@@ -217,10 +217,10 @@ function noticeFor(data, mode) {
 /** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */
 export function zonePitchSvg(groupKey) {
   const zones = {
-    0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(0,240,255,0.28)", stroke: "#00F0FF", dx: PX + 52, dy: CY, labelKey: "groups.gk" },
-    1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(0,240,255,0.13)", stroke: "#00F0FF", dx: PX + 105, dy: CY, labelKey: "groups.def" },
-    2: { x: CX - 118, y: PY, w: 236, h: PHEI, fill: "rgba(139,92,246,0.16)", stroke: "#8B5CF6", dx: CX, dy: CY, labelKey: "groups.mid" },
-    3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(236,72,153,0.15)", stroke: "#EC4899", dx: PX + PWID - 105, dy: CY, labelKey: "groups.fwd" },
+    0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(229,184,75,0.28)", stroke: "#E5B84B", dx: PX + 52, dy: CY, labelKey: "groups.gk" },
+    1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(229,184,75,0.13)", stroke: "#E5B84B", dx: PX + 105, dy: CY, labelKey: "groups.def" },
+    2: { x: CX - 118, y: PY, w: 236, h: PHEI, fill: "rgba(124,141,166,0.16)", stroke: "#7C8DA6", dx: CX, dy: CY, labelKey: "groups.mid" },
+    3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(208,140,74,0.16)", stroke: "#D08C4A", dx: PX + PWID - 105, dy: CY, labelKey: "groups.fwd" },
   };
   const z = zones[groupKey] || zones[2];
   return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(t(z.labelKey))}">;
@@ -238,12 +238,12 @@ export function createPitch(container, data) {
     const notice = noticeFor(data, mode);
     container.innerHTML = `
       <div class="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Pitch view modes">
-        ${MODES.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(m.labelKey))}</button>`).join("")}
+        ${MODES.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(m.labelKey))}</button>`).join("")}
       </div>
       ${pitchSvg(data, mode)}
       <div class="flex items-center gap-4 mt-2 text-[11px] text-slate-400">
-        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#00F0FF"></span>${esc(data.homeName || "Home")}${data.homeFormation ? ` · ${esc(data.homeFormation)}` : ""}</span>
-        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#EC4899"></span>${esc(data.awayName || "Away")}${data.awayFormation ? ` · ${esc(data.awayFormation)}` : ""}</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#E5B84B"></span>${esc(data.homeName || "Home")}${data.homeFormation ? ` · ${esc(data.homeFormation)}` : ""}</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#93A5BB"></span>${esc(data.awayName || "Away")}${data.awayFormation ? ` · ${esc(data.awayFormation)}` : ""}</span>
       </div>
       ${notice ? `<p class="mt-3 text-sm text-amber-200/90 bg-amber-300/[0.06] border border-amber-300/25 rounded-xl px-3.5 py-2.5 leading-relaxed">${esc(notice)}</p>` : ""}`;
     if (mode === "tactical") initPitchPhotos(container);

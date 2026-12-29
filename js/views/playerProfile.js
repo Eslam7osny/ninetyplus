@@ -54,19 +54,19 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       ["profile.club", null], // rendered as link below
     ];
     const factsHtml = facts.map(([key, value]) => key === "profile.club"
-      ? `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#00F0FF] transition truncate">${esc(team?.name || "Club")}</span></a></div>`
+      ? `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#E5B84B] transition truncate">${esc(team?.name || "Club")}</span></a></div>`
       : `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><p class="font-display font-bold text-white text-sm mt-1 truncate">${esc(value)}</p></div>`
     ).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" aria-label="Player identity">
       <div class="flex items-start gap-4">
-        ${playerAvatarHtml(p, { sizeClass: "w-16 h-16 sm:w-20 sm:h-20", textClass: "text-xl", style: "border:1px solid rgba(0,240,255,0.5)", teamName: team?.name || "" })}
+        ${playerAvatarHtml(p, { sizeClass: "w-16 h-16 sm:w-20 sm:h-20", textClass: "text-xl", style: "border:1px solid rgba(229,184,75,0.5)", teamName: team?.name || "" })}
         <div class="min-w-0 flex-1">
           <h2 class="font-display font-bold text-white text-2xl leading-tight">${esc(p.name)}</h2>
           <p class="text-sm text-slate-400 mt-1 flex flex-wrap items-center gap-1.5">
             ${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain">` : ""}
             <span>${esc(team?.name || "Club")}</span><span class="text-slate-600">·</span><span>${esc(leagueNameFor(leagueSlug))}</span>
           </p>
-          <button type="button" data-open-cyber-card class="mt-3 flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[#04121A] bg-gradient-to-r from-[#00F0FF] via-[#8B5CF6] to-[#EC4899] hover:brightness-110 transition shadow-[0_0_18px_rgba(139,92,246,0.35)]">
+          <button type="button" data-open-cyber-card class="mt-3 flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[#14161C] bg-gradient-to-r from-[#E5B84B] via-[#D9A83F] to-[#F0C965] hover:brightness-110 transition">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M5 17c1-2 2.4-3 4-3s3 1 4 3M16 8h3m-3 4h3"/></svg>
             ${esc(t("profile.cyberCardBtn"))}
           </button>
@@ -85,10 +85,10 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     const nextHtml = nextMatch ? (() => {
       const isHome = String(nextMatch.home.id) === String(teamId);
       const opp = isHome ? nextMatch.away : nextMatch.home;
-      return `<a href="#match/${esc(leagueSlug)}/${esc(nextMatch.id)}" class="pp-match-row flex items-center gap-3 rounded-xl border border-white/[0.08] px-3 py-2.5 mt-2 hover:border-[#00F0FF]/35">
+      return `<a href="#match/${esc(leagueSlug)}/${esc(nextMatch.id)}" class="pp-match-row flex items-center gap-3 rounded-xl border border-white/[0.08] px-3 py-2.5 mt-2 hover:border-[#E5B84B]/35">
         ${opp.logo ? `<img src="${esc(opp.logo)}" alt="" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0">` : ""}
         <span class="min-w-0"><span class="block text-sm font-medium text-white truncate">${esc(isHome ? t("common.vs") : t("common.at"))} ${esc(opp.name)}</span><span class="block text-[11px] text-slate-500">${esc(formatDateLabel(localYYYYMMDDOfISO(nextMatch.dateISO) || ""))} · ${esc(formatLocalTime(nextMatch.dateISO))} local${nextMatch.venue ? ` · ${esc(nextMatch.venue)}` : ""}</span></span>
-        <span class="ml-auto text-[#00F0FF] text-sm shrink-0">→</span></a>`;
+        <span class="ml-auto text-[#E5B84B] text-sm shrink-0">→</span></a>`;
     })() : `<p class="text-sm text-slate-500 mt-2">${esc(t("profile.nextNA"))}</p>`;
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Club context">
       <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.clubContext"))}</h3>
@@ -127,14 +127,14 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       body = `<div class="relative h-72 mt-2"><canvas id="pp-radar-canvas" aria-label="Radar comparison chart"></canvas></div>
         <p class="text-[11px] text-slate-500 mt-1">${esc(t("profile.radarNote"))}</p>
         <div class="grid sm:grid-cols-2 gap-x-6 gap-y-1 mt-3 text-xs">
-          ${axes.map((a) => `<div class="flex items-center gap-2 py-1 border-b border-white/[0.05]"><span class="text-slate-400 w-24 shrink-0">${esc(t(a.labelKey))}</span><span class="font-display font-bold text-[#00F0FF]">${esc(fmtVal(a.av))}</span><span class="text-slate-600">${esc(t("common.vs"))}</span><span class="font-display font-bold text-[#EC4899]">${esc(fmtVal(a.bv))}</span></div>`).join("")}
+          ${axes.map((a) => `<div class="flex items-center gap-2 py-1 border-b border-white/[0.05]"><span class="text-slate-400 w-24 shrink-0">${esc(t(a.labelKey))}</span><span class="font-display font-bold text-[#E5B84B]">${esc(fmtVal(a.av))}</span><span class="text-slate-600">${esc(t("common.vs"))}</span><span class="font-display font-bold text-[#93A5BB]">${esc(fmtVal(a.bv))}</span></div>`).join("")}
         </div>`;
     }
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Radar comparison">
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.radar"))}</h3>
         <label class="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto">${esc(t("profile.compareWith"))}
-          <select id="pp-radar-select" aria-label="Player to compare" class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 min-w-0 w-full sm:w-auto max-w-full sm:max-w-[230px] flex-1 sm:flex-none truncate">${options}</select>
+          <select id="pp-radar-select" aria-label="Player to compare" class="rounded-xl border border-white/12 bg-[#16181F] px-2.5 py-2 text-sm text-white outline-none focus:border-[#E5B84B]/50 min-w-0 w-full sm:w-auto max-w-full sm:max-w-[230px] flex-1 sm:flex-none truncate">${options}</select>
         </label>
       </div>
       <div id="pp-radar-body">${body}</div>
@@ -189,10 +189,10 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         <span class="text-[11px] font-display text-slate-500 w-[74px] shrink-0">${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))}</span>
         <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 truncate">${esc(g.atVs === "@" ? t("common.at") : t("common.vs"))} ${esc(g.opponent.name)}</span><span class="block text-[11px] text-slate-500 pp-ltr">${esc(g.score)}${g.leagueName ? ` · ${esc(g.leagueName)}` : ""}</span></span>
         <span class="text-[11px] font-display text-slate-400 shrink-0">${mins != null ? `${esc(mins)}'` : "—"}</span>
-        ${chip("G", g.stats.totalGoals, "text-[#10B981] border-[#10B981]/40")}
-        ${chip("A", g.stats.goalAssists, "text-[#00F0FF] border-[#00F0FF]/40")}
+        ${chip("G", g.stats.totalGoals, "text-[#22C55E] border-[#22C55E]/40")}
+        ${chip("A", g.stats.goalAssists, "text-[#E5B84B] border-[#E5B84B]/40")}
         ${chip("YC", g.stats.yellowCards, "text-amber-300 border-amber-300/40")}
-        ${chip("RC", g.stats.redCards, "text-[#FF2E63] border-[#FF2E63]/40")}
+        ${chip("RC", g.stats.redCards, "text-[#EF4444] border-[#EF4444]/40")}
       </li>`;
     }).join("");
     return card(`<ol class="list-none">${rows}</ol>`);
@@ -212,8 +212,8 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       data: {
         labels: axes.map((a) => t(a.labelKey)),
         datasets: [
-          { label: player.name, data: axes.map((a) => norm(a.av, a.bv)), backgroundColor: "rgba(0,240,255,0.18)", borderColor: "#00F0FF", pointBackgroundColor: "#00F0FF", pointBorderColor: "#04121A", borderWidth: 2 },
-          { label: other.name, data: axes.map((a) => norm(a.bv, a.av)), backgroundColor: "rgba(236,72,153,0.16)", borderColor: "#EC4899", pointBackgroundColor: "#EC4899", pointBorderColor: "#04121A", borderWidth: 2 },
+          { label: player.name, data: axes.map((a) => norm(a.av, a.bv)), backgroundColor: "rgba(229,184,75,0.18)", borderColor: "#E5B84B", pointBackgroundColor: "#E5B84B", pointBorderColor: "#14161C", borderWidth: 2 },
+          { label: other.name, data: axes.map((a) => norm(a.bv, a.av)), backgroundColor: "rgba(147,165,187,0.16)", borderColor: "#93A5BB", pointBackgroundColor: "#93A5BB", pointBorderColor: "#14161C", borderWidth: 2 },
         ],
       },
       options: {
@@ -245,19 +245,19 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     }
     if (notFound || !player) {
       root.innerHTML = `<div class="space-y-3">
-        <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#00F0FF]/40 transition"><span aria-hidden="true">←</span> Club Hub</a>
+        <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#E5B84B]/40 transition"><span aria-hidden="true">←</span> Club Hub</a>
         <div class="glass rounded-2xl px-5 py-10 text-center pp-enter">
           <p class="font-display font-bold text-white text-lg">${esc(t("profile.notFound"))}</p>
           <p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("profile.notFoundHint"))}</p>
           <div class="mt-4 flex flex-wrap justify-center gap-2">
-            <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="rounded-xl px-4 py-2 text-sm font-semibold border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition">${esc(t("profile.openClubHub"))}</a>
+            <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="rounded-xl px-4 py-2 text-sm font-semibold border border-[#E5B84B]/40 text-[#E5B84B] hover:bg-[#E5B84B]/10 transition">${esc(t("profile.openClubHub"))}</a>
             <a href="#players" class="rounded-xl px-4 py-2 text-sm font-semibold border border-white/15 text-slate-300 hover:text-white transition">${esc(t("profile.playersExplorer"))}</a>
           </div>
         </div></div>`;
       return;
     }
     root.innerHTML = `<div class="space-y-3.5">
-      <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#00F0FF]/40 transition"><span aria-hidden="true">←</span> ${esc(team?.name || "Club Hub")}</a>
+      <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#E5B84B]/40 transition"><span aria-hidden="true">←</span> ${esc(team?.name || "Club Hub")}</a>
       <div class="grid lg:grid-cols-5 gap-3.5 items-start">
         <div class="lg:col-span-3">${identityHtml()}</div>
         <section class="lg:col-span-2 glass rounded-2xl p-4 pp-enter" aria-label="Position zone">
