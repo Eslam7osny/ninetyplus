@@ -197,6 +197,20 @@ html[dir="rtl"] aside.pp-sidebar { left: auto; right: 0; }
 }
 html[dir="rtl"] #pp-goal-toasts { left: 1rem; right: auto; }
 
+/* ---- Mobile overflow guards (390px audit) ---- */
+/* The page itself never scrolls sideways: shell/view containers can shrink
+   (min-width: 0), selects never exceed their card, and wide data tables keep
+   scrolling strictly inside their own overflow-x-auto wrappers. */
+#app-shell, #app-view { min-width: 0; }
+main, #app-view { max-width: 100%; }
+select { max-width: 100%; min-width: 0; }
+.overflow-x-auto { max-width: 100%; }
+@media (max-width: 639.98px) {
+  /* Header title/search/buttons are sized compactly in header.js; this keeps
+     the title shrinkable so it can never push the search trigger out. */
+  #pp-page-title { min-width: 0; flex-shrink: 1; }
+}
+
 @media print {
   aside, header { display: none !important; }
   /* Printing a Cyber Card: only the card (appended to <body>, outside the shell) prints */

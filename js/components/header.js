@@ -2,6 +2,7 @@ import { TOP5_LEAGUES, esc, formatLocalTime, getCachedRosterPlayers, getExactSco
 import { isSoundMuted, setSoundMuted } from "./goalToast.js";
 import { getLang, leagueNameFor, setLang, t } from "../i18n.js";
 import { getTheme, setTheme } from "../store.js";
+import { filterBySearch, normalizeSearch, prepareSearchText, scoreSearch } from "../utils/search.js";
 
 const SOUND_ON_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>';
 const SOUND_OFF_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/></svg>';
@@ -13,8 +14,21 @@ function hl(text, q) {
   const safe = esc(text);
   if (!q) return safe;
   const i = safe.toLowerCase().indexOf(esc(q).toLowerCase());
-  if (i < 0) return safe;
-  return `${safe.slice(0, i)}<mark class="pp-hl">${safe.slice(i, i + q.length)}</mark>${safe.slice(i + q.length)}`;
+  if (i >= 0) return `${safe.slice(0, i)}<mark class="pp-hl">${safe.slice(i, i + q.length)}</mark>${safe.slice(i + q.length)}`;
+  // Forgiving fallback: locate the normalized query (diacritics/Arabic folded)
+  // in the normalized text and highlight the matching span of the raw text.
+  // Lengths line up for NFC text; mismatched shapes simply skip highlighting.
+  try {
+    const nq = normalizeSearch(q);
+    const nt = normalizeSearch(text);
+    const needles = nq && nt.includes(nq) ? [nq] : nq.split(" ").filter((tok) => tok && nt.includes(tok));
+    for (const needle of needles) {
+      const ni = nt.indexOf(needle);
+      if (ni < 0 || ni + needle.length > text.length) continue;
+      return `${esc(text.slice(0, ni))}<mark class="pp-hl">${esc(text.slice(ni, ni + needle.length))}</mark>${esc(text.slice(ni + needle.length))}`;
+    }
+  } catch { /* highlight is cosmetic */ }
+  return safe;
 }
 
 const TITLE_KEYS = { matches: "header.page.matches", players: "header.page.players", player: "header.page.player", standings: "header.page.standings", news: "header.page.news" };
@@ -25,29 +39,29 @@ export function renderHeader(root) {
   if (!root) return;
   root.innerHTML = `
   <div class="sticky top-0 z-20 glass-strong border-b border-white/[0.08]">
-    <div class="flex items-center gap-2 sm:gap-3 px-3 sm:px-5 h-16 max-w-[1400px] mx-auto">
-      <button type="button" data-act="open-drawer" aria-label="Open menu" class="lg:hidden w-10 h-10 grid place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
+    <div class="flex items-center gap-1.5 sm:gap-3 px-2.5 sm:px-5 h-16 max-w-[1400px] mx-auto min-w-0">
+      <button type="button" data-act="open-drawer" aria-label="Open menu" class="lg:hidden shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <h1 id="pp-page-title" class="font-display font-bold text-base sm:text-lg tracking-wide text-white truncate">${esc(t("header.page.matches"))}</h1>
+      <h1 id="pp-page-title" class="font-display font-bold text-sm sm:text-lg tracking-wide text-white truncate min-w-0 shrink">${esc(t("header.page.matches"))}</h1>
       <span id="pp-live-chip" class="hidden items-center gap-1.5 text-[11px] font-display font-semibold text-[#FF2E63] border border-[#FF2E63]/40 rounded-full px-2 py-0.5 shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>LIVE</span>
 
-      <button type="button" data-act="open-search" class="ml-auto flex items-center gap-2.5 flex-1 max-w-md rounded-xl border border-white/10 bg-white/[0.04] hover:border-[#00F0FF]/40 transition px-3 py-2 text-left text-sm text-slate-400 min-w-0">
+      <button type="button" data-act="open-search" aria-label="${esc(t("header.searchPlaceholder"))}" class="ml-auto shrink-0 sm:shrink flex items-center justify-center sm:justify-start gap-2.5 w-9 h-9 sm:w-auto sm:h-auto sm:flex-1 sm:max-w-md rounded-xl border border-white/10 bg-white/[0.04] hover:border-[#00F0FF]/40 transition px-0 py-0 sm:px-3 sm:py-2 text-left text-sm text-slate-400 min-w-0">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <span class="truncate">${esc(t("header.searchPlaceholder"))}</span>
-        <kbd class="ml-auto shrink-0 text-[10px] font-display border border-white/15 rounded px-1.5 py-0.5 text-slate-400 hidden sm:block">Ctrl K</kbd>
+        <span class="hidden sm:block truncate">${esc(t("header.searchPlaceholder"))}</span>
+        <kbd class="ml-auto shrink-0 text-[10px] font-display border border-white/15 rtl:ml-0 rtl:mr-auto rounded px-1.5 py-0.5 text-slate-400 hidden sm:block">Ctrl K</kbd>
       </button>
 
-      <button type="button" data-theme-toggle class="shrink-0 w-10 h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle theme">
+      <button type="button" data-theme-toggle class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle theme">
         <span data-theme-icon aria-hidden="true" class="grid place-items-center"></span>
       </button>
-      <button type="button" data-lang-toggle class="shrink-0 h-10 px-2.5 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition font-display text-xs" aria-label="Language">
-        <span><span data-lang-en>EN</span><span class="text-slate-600 mx-0.5">/</span><span data-lang-ar>عربي</span></span>
+      <button type="button" data-lang-toggle class="shrink-0 h-9 sm:h-10 min-w-9 px-2 sm:px-2.5 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition font-display text-xs" aria-label="Language">
+        <span><span data-lang-en>EN</span><span data-lang-sep class="text-slate-600 mx-0.5">/</span><span data-lang-ar>عربي</span></span>
       </button>
-      <button type="button" data-sound-toggle aria-pressed="false" title="Goal sounds" class="shrink-0 w-10 h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle goal sound">
+      <button type="button" data-sound-toggle aria-pressed="false" title="Goal sounds" class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition" aria-label="Toggle goal sound">
         <span data-sound-icon aria-hidden="true" class="grid place-items-center"></span>
       </button>
-      <button type="button" data-act="refresh" title="${esc(t("header.refresh"))}" class="shrink-0 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">
+      <button type="button" data-act="refresh" title="${esc(t("header.refresh"))}" aria-label="${esc(t("header.refresh"))}" class="shrink-0 w-9 h-9 sm:w-auto sm:h-auto grid sm:flex place-items-center items-center gap-2 rounded-xl px-0 py-0 sm:px-3 sm:py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">
         <svg id="pp-refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
         <span class="hidden md:inline">${esc(t("header.refresh"))}</span>
       </button>
@@ -74,6 +88,17 @@ export function renderHeader(root) {
   const refreshIcon = root.querySelector("#pp-refresh-icon");
   let clubIndex = null;
   let clubIndexPromise = null;
+  const playerSearchCache = new Map(); // league:team:id -> prepared search text (bounded)
+  function preparedForPlayer(leagueSlugP, teamIdP, teamNameP, p) {
+    const key = `${leagueSlugP}:${teamIdP}:${p.id}`;
+    let prepared = playerSearchCache.get(key);
+    if (!prepared) {
+      prepared = prepareSearchText(p.name, p.shortName || "", teamNameP);
+      if (playerSearchCache.size >= 1000) playerSearchCache.clear(); // bounded: drop all, rebuild lazily
+      playerSearchCache.set(key, prepared);
+    }
+    return prepared;
+  }
   let debounce = null;
   let actions = [];
   let activeIdx = -1;
@@ -89,7 +114,12 @@ export function renderHeader(root) {
     if (clubIndex) return clubIndex;
     if (!clubIndexPromise) {
       clubIndexPromise = Promise.allSettled(TOP5_LEAGUES.map((l) => getLeagueClubIndex(l.slug)))
-        .then((rs) => { clubIndex = rs.flatMap((r) => (r.status === "fulfilled" ? r.value : [])); return clubIndex; })
+        .then((rs) => {
+          clubIndex = rs.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+          // Precompute normalized search strings once, when the index loads.
+          for (const c of clubIndex) c._search = prepareSearchText(c.name, c.shortName, c.abbr, leagueNameOf(c));
+          return clubIndex;
+        })
         .catch(() => { clubIndex = []; return clubIndex; });
     }
     return clubIndexPromise;
@@ -166,9 +196,8 @@ export function renderHeader(root) {
       }
     });
     const clubs = [...clubPool.values()];
-    const ql = q.toLowerCase();
     actions = [];
-    const clubRows = clubs.filter((c) => c.name.toLowerCase().includes(ql)).slice(0, 6).map((c) => {
+    const clubRows = filterBySearch(clubs, q, (c) => (c._search ||= prepareSearchText(c.name, c.shortName, c.abbr, leagueNameOf(c)))).slice(0, 6).map((c) => {
       actions.push(() => {
         setFavoriteClub({ id: c.id, name: c.name, logo: c.logo, abbr: c.abbr, leagueSlug: c.leagueSlug, leagueName: c.leagueName });
         closeSearch();
@@ -188,8 +217,7 @@ export function renderHeader(root) {
       const preloaded = pre.flatMap((r) => (r.status === "fulfilled" ? r.value.matches : []));
       if (preloaded.length) { registerLoadedMatches(preloaded); loadedMatches = getLoadedMatches(); }
     }
-    const matchRows = loadedMatches
-      .filter((m) => `${m.home.name} ${m.away.name} ${m.leagueName}`.toLowerCase().includes(ql))
+    const matchRows = filterBySearch(loadedMatches, q, (m) => (m._search ||= prepareSearchText(m.home.name, m.away.name, m.home.shortName, m.away.shortName, leagueNameOf(m))))
       .slice(0, 6).map((m) => {
         actions.push(() => jumpToMatch(m));
         const i = actions.length - 1;
@@ -201,28 +229,25 @@ export function renderHeader(root) {
           <span class="ml-auto text-[11px] shrink-0 flex items-center gap-2"><span class="text-slate-500 hidden sm:inline">${esc(leagueNameOf(m))}</span>${chip}</span></button>`;
       });
 
-    // Players: (1) rosters already in the session cache (zero network), then
-    // (2) rosters of clubs in loaded matches + My Club (cached).
-    let playerRows = [];
+    // Players: (1) rosters already in the session/SWR cache (zero network),
+    // then (2) rosters of clubs in loaded matches + My Club (cached).
+    // Candidates are collected and ranked by smart-search score (stable for
+    // ties) instead of keeping whichever roster was scanned first.
+    const playerCandidates = [];
     const seenPlayers = new Set();
-    const pushPlayer = (leagueSlugP, teamIdP, teamNameP, p) => {
-      if (playerRows.length >= 6) return;
+    const considerPlayer = (leagueSlugP, teamIdP, teamNameP, p) => {
       const key = `${leagueSlugP}:${teamIdP}:${p.id}`;
-      if (seenPlayers.has(key) || !p.name.toLowerCase().includes(ql)) return;
+      if (seenPlayers.has(key)) return;
       seenPlayers.add(key);
-      const idx = actions.length;
-      actions.push(() => { closeSearch(); location.hash = `#player/${leagueSlugP}/${teamIdP}/${p.id}`; });
-      playerRows.push(`<button type="button" data-result="${idx}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
-        <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#00F0FF] shrink-0">${esc(p.position || "?")}</span>
-        <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(p.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(teamNameP)}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</span></span></button>`);
+      const score = scoreSearch(q, preparedForPlayer(leagueSlugP, teamIdP, teamNameP, p));
+      if (score > 0) playerCandidates.push({ leagueSlugP, teamIdP, teamNameP, p, score, order: playerCandidates.length });
     };
     const cachedTeams = new Set();
     for (const cr of getCachedRosterPlayers()) {
       cachedTeams.add(`${cr.leagueSlug}:${cr.teamId}`);
-      for (const p of cr.players) pushPlayer(cr.leagueSlug, cr.teamId, cr.teamName || cr.teamId, p);
-      if (playerRows.length >= 6) break;
+      for (const p of cr.players) considerPlayer(cr.leagueSlug, cr.teamId, cr.teamName || cr.teamId, p);
     }
-    if (playerRows.length < 6) {
+    if (playerCandidates.length < 6) {
       const scope = new Map();
       loadedMatches.forEach((m) => {
         if (m.home.id) scope.set(`${m.leagueSlug}:${m.home.id}`, { leagueSlug: m.leagueSlug, teamId: m.home.id, teamName: m.home.name });
@@ -235,10 +260,20 @@ export function renderHeader(root) {
       if (mySeq !== seq) return;
       for (const r of rosterResults) {
         if (r.status !== "fulfilled") continue;
-        for (const p of r.value.players) pushPlayer(r.value.leagueSlug, r.value.teamId, r.value.teamName, p);
-        if (playerRows.length >= 6) break;
+        for (const p of r.value.players) considerPlayer(r.value.leagueSlug, r.value.teamId, r.value.teamName, p);
       }
     }
+
+    const playerRows = playerCandidates
+      .sort((a, b) => b.score - a.score || a.order - b.order)
+      .slice(0, 6)
+      .map(({ leagueSlugP, teamIdP, teamNameP, p }) => {
+        const idx = actions.length;
+        actions.push(() => { closeSearch(); location.hash = `#player/${leagueSlugP}/${teamIdP}/${p.id}`; });
+        return `<button type="button" data-result="${idx}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-left hover:bg-white/[0.04]">
+          <span class="w-7 h-7 grid place-items-center rounded-full bg-white/[0.06] text-[10px] font-display font-bold text-[#00F0FF] shrink-0">${esc(p.position || "?")}</span>
+          <span class="min-w-0"><span class="block text-sm text-white truncate">${hl(p.name, q)}</span><span class="block text-[11px] text-slate-500">${esc(teamNameP)}${p.jersey !== "" && p.jersey != null ? ` · #${esc(p.jersey)}` : ""}</span></span></button>`;
+      });
 
     if (mySeq !== seq) return;
     const empty = !clubRows.length && !matchRows.length && !playerRows.length;
@@ -294,10 +329,14 @@ export function renderHeader(root) {
   function paintLangToggle() {
     const en = root.querySelector("[data-lang-en]");
     const ar = root.querySelector("[data-lang-ar]");
+    const sep = root.querySelector("[data-lang-sep]");
     if (!en || !ar) return;
     const isAr = getLang() === "ar";
-    en.className = isAr ? "text-slate-500" : "text-white font-bold";
-    ar.className = isAr ? "text-white font-bold" : "text-slate-500";
+    // <640px shows only the active language (inactive + separator hidden) so
+    // the toggle stays compact alongside theme/sound/refresh/search.
+    en.className = isAr ? "text-slate-500 hidden sm:inline" : "text-white font-bold";
+    ar.className = isAr ? "text-white font-bold" : "text-slate-500 hidden sm:inline";
+    if (sep) sep.className = "text-slate-600 mx-0.5 hidden sm:inline";
   }
   paintThemeToggle();
   paintLangToggle();

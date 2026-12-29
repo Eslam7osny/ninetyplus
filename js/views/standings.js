@@ -186,11 +186,11 @@ export function mountStandings(root) {
       ${viewToggle}
       <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose league">
         ${TOP5_LEAGUES.map((l) => `<button type="button" role="tab" data-league-tab="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(leagueShortFor(l.slug))}</button>`).join("")}
-        <span class="ml-auto flex items-center gap-2">
-          <label class="flex items-center gap-2 text-xs text-slate-400">${esc(t("standings.season"))}
-            <select id="pp-season-select" aria-label="Season archive" class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50">${optionHtml}</select>
+        <span class="flex flex-wrap items-center gap-2 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto">
+          <label class="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0 max-w-full flex-1 sm:flex-none">${esc(t("standings.season"))}
+            <select id="pp-season-select" aria-label="Season archive" class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 min-w-0 w-full sm:w-auto max-w-full flex-1 sm:flex-none truncate">${optionHtml}</select>
           </label>
-          <button type="button" data-standings-refresh class="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#00F0FF]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
+          <button type="button" data-standings-refresh class="shrink-0 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-white/12 text-slate-200 hover:border-[#00F0FF]/50 hover:text-white transition ${loading ? "opacity-60 pointer-events-none" : ""}">
             <svg class="${loading ? "pp-spinning" : ""}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 11-2.3-5.6M20 3v5h-5"/></svg>
             ${esc(t("common.refresh"))}
           </button>

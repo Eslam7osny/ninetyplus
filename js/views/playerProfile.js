@@ -133,8 +133,8 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Radar comparison">
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.radar"))}</h3>
-        <label class="ml-auto flex items-center gap-2 text-xs text-slate-400">${esc(t("profile.compareWith"))}
-          <select id="pp-radar-select" aria-label="Player to compare" class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 max-w-[230px]">${options}</select>
+        <label class="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto">${esc(t("profile.compareWith"))}
+          <select id="pp-radar-select" aria-label="Player to compare" class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 min-w-0 w-full sm:w-auto max-w-full sm:max-w-[230px] flex-1 sm:flex-none truncate">${options}</select>
         </label>
       </div>
       <div id="pp-radar-body">${body}</div>

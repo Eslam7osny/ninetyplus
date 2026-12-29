@@ -1,7 +1,7 @@
 /* NinetyPlus service worker: installable PWA shell.
    APIs are always network-first (never served stale); only the static shell
    (HTML/CSS/JS/images/fonts on this origin) gets a light runtime cache. */
-const CACHE = "ninetyplus-shell-v2";
+const CACHE = "ninetyplus-shell-v3";
 const SHELL = ["./", "./index.html", "./css/theme.css", "./manifest.json", "./icons/icon.svg", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

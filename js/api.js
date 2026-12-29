@@ -127,20 +127,120 @@ function cacheSet(url, data) {
       pruneSessionCache(SESSION_CACHE_MAX);
     }
   } catch { /* quota / private mode */ }
+  swrSet(url, data); // persistent layer: instant first paint on the next visit
 }
 
-export async function fetchJson(url, { bypassCache = false, signal } = {}) {
-  if (isUnsupportedLeagueUrl(url)) throw new Error(`Unsupported league slug in URL: ${url}`);
-  if (!bypassCache) {
-    const hit = cacheGet(url);
-    if (hit) return hit;
-    const pending = inFlight.get(url);
-    if (pending) return pending; // join the identical in-flight request
-  }
-  setApiStatus("loading");
+// ---------- Persistent SWR cache (localStorage, bounded 80 entries / 24h) ----------
+// Layered under the 5-min session cache above: a fresh session/memory hit
+// (<5 min) returns with no network at all; otherwise a stale SWR entry (up to
+// 24h old) is returned IMMEDIATELY and a single deduplicated background
+// revalidation refreshes it, invoking any registered onUpdate callback only
+// when the payload actually changed. Every write is capped (LRU by last
+// access) with QuotaExceededError oldest-half eviction + one retry.
+export const SWR_CACHE_PREFIX = "np_swr_v1:";
+export const SWR_MAX_STALE_MS = 24 * 60 * 60 * 1000;
+const SWR_CACHE_MAX = 80;
+const swrInFlight = new Map(); // url -> background revalidation Promise (deduped)
+const swrCallbacks = new Map(); // url -> Set<{ cb, staleJson }>
+const swrIndex = new Map(); // url -> last-access ts (LRU); avoids re-parsing payloads to prune
+let swrIndexReady = false;
+
+function swrStorageKeys() {
+  try { return Object.keys(localStorage).filter((k) => k.startsWith(SWR_CACHE_PREFIX)); } catch { return []; }
+}
+function parseSwrEntry(raw) {
+  try {
+    const p = raw ? JSON.parse(raw) : null;
+    return p && typeof p === "object" && "data" in p ? p : null;
+  } catch { return null; }
+}
+function swrRemove(url) {
+  swrIndex.delete(url);
+  try { localStorage.removeItem(SWR_CACHE_PREFIX + url); } catch { /* noop */ }
+}
+function initSwrIndex() {
+  if (swrIndexReady) return;
+  swrIndexReady = true;
+  try {
+    for (const key of swrStorageKeys()) {
+      const url = key.slice(SWR_CACHE_PREFIX.length);
+      const entry = parseSwrEntry(localStorage.getItem(key));
+      if (!entry) { swrIndex.set(url, 0); continue; } // unreadable = oldest, pruned first
+      swrIndex.set(url, entry.at || entry.ts || 0);
+    }
+  } catch { /* storage unavailable */ }
+}
+/** Drop expired/unsupported entries, then evict LRU-oldest until at most `limit` remain. */
+function pruneSwrCache(limit = SWR_CACHE_MAX) {
+  try {
+    initSwrIndex();
+    const now = Date.now();
+    for (const [url, at] of [...swrIndex]) {
+      if (isUnsupportedLeagueUrl(url)) { swrRemove(url); continue; }
+      if (!at || now - at > SWR_MAX_STALE_MS) {
+        // `at` is last-access; fall back to the stored ts before expiring.
+        let ts = at;
+        try { ts = parseSwrEntry(localStorage.getItem(SWR_CACHE_PREFIX + url))?.ts || 0; } catch { /* noop */ }
+        if (!ts || now - ts > SWR_MAX_STALE_MS) swrRemove(url);
+        else swrIndex.set(url, ts);
+      }
+    }
+    if (swrIndex.size <= limit) return;
+    const oldestFirst = [...swrIndex.entries()].sort((a, b) => a[1] - b[1]);
+    for (const [url] of oldestFirst.slice(0, swrIndex.size - limit)) swrRemove(url);
+  } catch { /* storage unavailable */ }
+}
+function evictOldestSwrHalf() {
+  try {
+    initSwrIndex();
+    const oldestFirst = [...swrIndex.entries()].sort((a, b) => a[1] - b[1]);
+    for (const [url] of oldestFirst.slice(0, Math.max(1, Math.floor(oldestFirst.length / 2)))) swrRemove(url);
+  } catch { /* noop */ }
+}
+function swrGet(url) {
+  try {
+    initSwrIndex();
+    const raw = localStorage.getItem(SWR_CACHE_PREFIX + url);
+    if (!raw) return null;
+    const entry = parseSwrEntry(raw);
+    if (!entry || isUnsupportedLeagueUrl(url) || Date.now() - (entry.ts || 0) > SWR_MAX_STALE_MS) {
+      swrRemove(url);
+      return null;
+    }
+    const now = Date.now();
+    swrIndex.set(url, now); // LRU touch (persisted opportunistically, throttled)
+    if (!entry.at || now - entry.at > 60000) {
+      try { localStorage.setItem(SWR_CACHE_PREFIX + url, JSON.stringify({ ts: entry.ts, at: now, data: entry.data })); } catch { /* noop */ }
+    }
+    return entry;
+  } catch { return null; }
+}
+function swrSet(url, data) {
+  try {
+    initSwrIndex();
+    const now = Date.now();
+    const key = SWR_CACHE_PREFIX + url;
+    const payload = JSON.stringify({ ts: now, at: now, data });
+    pruneSwrCache(SWR_CACHE_MAX);
+    try {
+      localStorage.setItem(key, payload);
+    } catch {
+      // QuotaExceededError: evict the oldest half, then retry exactly once.
+      evictOldestSwrHalf();
+      try { localStorage.setItem(key, payload); } catch { return; }
+    }
+    swrIndex.set(url, now);
+    pruneSwrCache(SWR_CACHE_MAX);
+  } catch { /* quota / private mode — memory + session caches still serve */ }
+}
+// Bound leftovers from previous sessions and purge anything expired/unsupported.
+pruneSwrCache(SWR_CACHE_MAX);
+
+function fetchNetwork(url, { signal, background = false } = {}) {
+  if (!background) setApiStatus("loading");
   const controller = signal ? null : new AbortController();
   const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null;
-  const promise = (async () => {
+  return (async () => {
     try {
       const res = await fetch(url, { headers: { Accept: "application/json" }, signal: signal || controller.signal });
       if (!res.ok) throw new Error(`ESPN ${res.status} for ${url}`);
@@ -149,15 +249,78 @@ export async function fetchJson(url, { bypassCache = false, signal } = {}) {
       setApiStatus("ok");
       return data;
     } catch (err) {
-      setApiStatus("error");
+      if (!background) setApiStatus("error");
       if (err?.name === "AbortError") throw new Error(`ESPN timeout after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`);
       throw err;
     } finally {
       if (timer) clearTimeout(timer);
-      if (inFlight.get(url) === promise) inFlight.delete(url);
     }
   })();
-  if (!bypassCache) inFlight.set(url, promise);
+}
+
+/**
+ * Single deduplicated background revalidation for a stale SWR entry. On
+ * success the fresh payload is already cached; registered onUpdate callbacks
+ * fire only when the payload actually changed vs. the stale snapshot.
+ */
+function startSwrRevalidation(url, staleData) {
+  if (swrInFlight.has(url)) return swrInFlight.get(url);
+  let staleJson = null;
+  try { staleJson = JSON.stringify(staleData); } catch { /* unserializable: never notify */ }
+  const promise = (async () => {
+    try {
+      const fresh = await fetchNetwork(url, { background: true });
+      const callbacks = [...(swrCallbacks.get(url) || [])];
+      swrCallbacks.delete(url);
+      let freshJson = null;
+      try { freshJson = JSON.stringify(fresh); } catch { /* noop */ }
+      if (staleJson !== null && freshJson !== null && freshJson !== staleJson) {
+        for (const { cb } of callbacks) { try { cb(fresh); } catch { /* noop */ } }
+      }
+      return fresh;
+    } catch {
+      swrCallbacks.delete(url); // keep serving the stale entry; next call retries
+      return null;
+    } finally {
+      if (swrInFlight.get(url) === promise) swrInFlight.delete(url);
+    }
+  })();
+  swrInFlight.set(url, promise);
+  return promise;
+}
+
+/**
+ * fetchJson(url, { bypassCache, signal, onUpdate })
+ * - Fresh (<5 min) memory/session hit: returned directly, no network.
+ * - Else a persistent SWR entry (<=24h) is returned immediately for instant
+ *   first paint while one deduplicated background revalidation runs; the
+ *   optional onUpdate(freshData) fires only if that payload changed.
+ * - Else: network via the deduped in-flight map (existing behavior).
+ * bypassCache always goes to the network and refreshes every cache layer.
+ */
+export async function fetchJson(url, { bypassCache = false, signal, onUpdate } = {}) {
+  if (isUnsupportedLeagueUrl(url)) throw new Error(`Unsupported league slug in URL: ${url}`);
+  if (!bypassCache) {
+    const hit = cacheGet(url);
+    if (hit) return hit;
+    const stale = swrGet(url);
+    if (stale) {
+      if (typeof onUpdate === "function") {
+        if (!swrCallbacks.has(url)) swrCallbacks.set(url, new Set());
+        swrCallbacks.get(url).add({ cb: onUpdate });
+      }
+      startSwrRevalidation(url, stale.data);
+      return stale.data;
+    }
+    const pending = inFlight.get(url);
+    if (pending) return pending; // join the identical in-flight request
+  }
+  const promise = fetchNetwork(url, { signal });
+  if (!bypassCache) {
+    inFlight.set(url, promise);
+    const cleanup = () => { if (inFlight.get(url) === promise) inFlight.delete(url); };
+    promise.then(cleanup, cleanup);
+  }
   return promise;
 }
 
@@ -977,17 +1140,42 @@ export async function getNextTeamMatches(leagueSlug, teamId, { days = 21, limit 
   return found.sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO)).slice(0, limit);
 }
 
-/** Rosters already in the session cache — lets Omnibox search visited squads with zero extra network. */
+/**
+ * Rosters already in the session cache — and, after a reload, in the
+ * persistent SWR cache — let Omnibox search visited squads with zero network.
+ */
 export function getCachedRosterPlayers() {
   const out = [];
+  const seenUrls = new Set();
+  const sources = [];
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (!key.startsWith(CACHE_PREFIX) || !key.includes("/roster")) continue;
-      const url = key.slice(CACHE_PREFIX.length);
+      if (key.startsWith(CACHE_PREFIX) && key.includes("/roster")) {
+        sources.push({ url: key.slice(CACHE_PREFIX.length), read: () => JSON.parse(sessionStorage.getItem(key))?.data });
+      }
+    }
+  } catch { /* storage unavailable */ }
+  try {
+    for (const key of swrStorageKeys()) {
+      const url = key.slice(SWR_CACHE_PREFIX.length);
+      if (!url.includes("/roster")) continue;
+      sources.push({
+        url,
+        read: () => {
+          const entry = parseSwrEntry(localStorage.getItem(key));
+          return entry && Date.now() - (entry.ts || 0) <= SWR_MAX_STALE_MS ? entry.data : null;
+        },
+      });
+    }
+  } catch { /* storage unavailable */ }
+  for (const { url, read } of sources) {
+    if (seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    try {
       const m = url.match(/sports\/soccer\/([^/]+)\/teams\/([^/]+)\/roster/);
       if (!m) continue;
       let data = null;
-      try { data = JSON.parse(sessionStorage.getItem(key))?.data; } catch { continue; }
+      try { data = read(); } catch { continue; }
       const players = [];
       const push = (a) => {
         if (a?.id && (a.displayName || a.fullName)) players.push({
@@ -1002,8 +1190,8 @@ export function getCachedRosterPlayers() {
         else push(item);
       }
       if (players.length) out.push({ leagueSlug: m[1], teamId: m[2], teamName: data?.team?.displayName || "", players });
-    }
-  } catch { /* storage unavailable */ }
+    } catch { /* unreadable entry */ }
+  }
   return out;
 }
 

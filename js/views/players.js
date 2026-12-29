@@ -5,6 +5,7 @@ import { getFavoriteClub, getPlayersSelection, setPlayersSelection } from "../st
 import { posGroup } from "../components/svgPitch.js";
 import { coachCardHtml, initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 import { leagueShortFor, t } from "../i18n.js";
+import { prepareSearchText, scoreSearch } from "../utils/search.js";
 
 const POS_FILTERS = ["All", "GK", "DEF", "MID", "FWD"];
 const POS_LABEL_KEYS = { All: "common.all", GK: "groups.gkShort", DEF: "groups.defShort", MID: "groups.midShort", FWD: "groups.fwdShort" };
@@ -34,14 +35,14 @@ export function mountPlayersExplorer(root) {
       <section class="glass rounded-2xl p-3 sm:p-4 pp-enter" aria-label="Players explorer controls">
         <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose league">
           ${TOP5_LEAGUES.map((l) => `<button type="button" data-players-league="${esc(l.slug)}" aria-pressed="${leagueSlug === l.slug}" class="flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${leagueSlug === l.slug ? "bg-[#00F0FF] border-[#00F0FF] text-[#04121a] font-semibold" : "border-white/10 text-slate-300 hover:border-white/30 hover:text-white"}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${l.accent}"></span>${esc(leagueShortFor(l.slug))}</button>`).join("")}
-          <label class="ml-auto flex items-center gap-2 text-xs text-slate-400">${esc(t("players.club"))}
-            <select id="pp-players-club" aria-label="Choose club" ${loadingTeams || !teams.length ? "disabled" : ""} class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 max-w-[220px]">
+          <label class="flex flex-wrap items-center gap-2 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto text-xs text-slate-400">${esc(t("players.club"))}
+            <select id="pp-players-club" aria-label="Choose club" ${loadingTeams || !teams.length ? "disabled" : ""} class="rounded-xl border border-white/12 bg-[#0E1320] px-2.5 py-2 text-sm text-white outline-none focus:border-[#00F0FF]/50 min-w-0 w-full sm:w-auto flex-1 sm:flex-none max-w-full truncate">
               ${teamOptions || `<option value="">${esc(t("players.loadingClubs"))}</option>`}
             </select>
           </label>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-3">
-          <label class="flex items-center gap-2 flex-1 min-w-[200px] rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 focus-within:border-[#00F0FF]/50 transition">
+          <label class="flex items-center gap-2 flex-1 min-w-0 max-w-full basis-full sm:basis-auto rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 focus-within:border-[#00F0FF]/50 transition">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#00F0FF" stroke-width="2" class="shrink-0"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             <input id="pp-players-search" type="text" value="${esc(search)}" autocomplete="off" placeholder="${esc(t("players.searchPlaceholder"))}" aria-label="Search players" class="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-slate-500 min-w-0">
           </label>
@@ -58,12 +59,19 @@ export function mountPlayersExplorer(root) {
     if (loadingTeams) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-52 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">${esc(t("players.loadingClubs"))}</p></div>`;
     if (loadingRoster) return `<div class="glass rounded-2xl p-5"><div class="pp-skeleton h-5 w-44 rounded"></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">${[1, 2, 3, 4, 5, 6].map(() => `<div class="pp-skeleton h-28 rounded-2xl"></div>`).join("")}</div><p class="text-sm text-slate-400 mt-3">${esc(t("players.loadingSquad"))}</p></div>`;
     if (rosterError) return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.squadUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("players.squadUnavailableHint"))}</p><button type="button" data-players-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#04121a] bg-gradient-to-r from-[#00F0FF] to-[#10B981] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
-    const q = search.trim().toLowerCase();
-    // _q/_pos are precomputed once at roster load (no per-keystroke lowercasing/posGroup scans).
-    const visible = players.filter((p) => {
-      if (posFilter !== "All" && p._pos !== POS_KEY[posFilter]) return false;
-      return !q || p._q.includes(q);
-    });
+    const q = search.trim();
+    // _search/_pos are precomputed once at roster load (no per-keystroke
+    // normalization/posGroup scans). Smart search folds diacritics/Arabic,
+    // resolves aliases, matches tokens in any order, and tolerates 1-edit
+    // typos; results rank by score within each position section.
+    let visible = players.filter((p) => posFilter === "All" || p._pos === POS_KEY[posFilter]);
+    if (q) {
+      visible = visible
+        .map((p) => ({ p, s: scoreSearch(q, p._search) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .map((x) => x.p);
+    }
     const team = teamsById.get(String(teamId));
     if (!visible.length) {
       return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("players.noPlayers"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(q ? t("players.noPlayersMatch", { q: search }) : t("players.noPlayersFilter"))} ${esc(t("players.inSquad", { team: team?.name || "" }))}</p></div>`;
@@ -137,9 +145,10 @@ export function mountPlayersExplorer(root) {
     try {
       const data = await getTeamRoster(leagueSlug, teamId, { bypassCache: bypass });
       if (!mounted || mySeq !== seq) return;
+      const teamName = teamsById.get(String(teamId))?.name || data.team?.name || "";
       players = (data.players || []).map((p) => {
         const pos = posGroup(p);
-        return { ...p, _q: p.name.toLowerCase(), _pos: pos, _g: Math.min(3, Math.max(0, pos)) };
+        return { ...p, _search: prepareSearchText(p.name, p.shortName, teamName), _pos: pos, _g: Math.min(3, Math.max(0, pos)) };
       });
       coach = data.coach || null;
       rosterNote = data.rosterNoteKey || "";

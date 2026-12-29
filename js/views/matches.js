@@ -106,7 +106,7 @@ export function mountMatches(root) {
           ${f === "LIVE" && counts.LIVE ? '<span class="live-dot w-1.5 h-1.5 rounded-full bg-white"></span>' : ""}${esc(t(FILTER_LABEL_KEYS[f] || f))}
           <span class="text-[11px] font-display ${filter === f ? "opacity-80" : "text-slate-500"}">${counts[f] ?? 0}</span>
         </button>`).join("")}
-        <span class="ml-auto flex items-center gap-3">
+        <span class="ml-auto flex flex-wrap items-center gap-2 sm:gap-3 min-w-0 max-w-full">
           ${anyEmptyLeague ? `<button type="button" data-nearest-all class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border border-amber-300/40 text-amber-300 hover:bg-amber-300/10 transition" title="${esc(t("matches.nearestBtn"))}">${esc(t("matches.nearestBtn"))}</button>` : ""}
           <span id="pp-pulse-chip" class="${liveCount() ? "flex" : "hidden"} items-center gap-2 text-xs font-display text-slate-300 border border-[#FF2E63]/35 rounded-full px-2.5 py-1">
             <span class="live-dot w-1.5 h-1.5 rounded-full"></span><span>${esc(t("matches.livePulse"))} · <span id="pp-pulse-label" class="pp-ltr">60s</span></span>
@@ -174,7 +174,16 @@ export function mountMatches(root) {
     // Compute each group's visible (filtered+sorted) rows once per render.
     const favClub = getFavoriteClub();
     const visibleByGroup = new Map(groups.map((g) => [g, visibleInGroup(g, favClub)]));
-    const blocks = [...groups].sort((a, b) => groupRank(a) - groupRank(b)).map((g) => {
+    // Progressive rendering keeps the LEAGUES order while any section is still
+    // loading (a league's card never jumps around as faster leagues land);
+    // once every section has settled, the Smart Match Sorting league order
+    // (live first, then upcoming, then finished) applies as before.
+    const anyPending = groups.some((g) => g.pending);
+    const orderedGroups = groups
+      .map((g, i) => ({ g, i }))
+      .sort((a, b) => (anyPending ? a.i - b.i : groupRank(a.g) - groupRank(b.g) || a.i - b.i))
+      .map(({ g }) => g);
+    const blocks = orderedGroups.map((g) => {
       const visible = visibleByGroup.get(g);
       const total = g.data?.matches?.length || 0;
       if (filter !== "All" && visible.length === 0) return "";
@@ -246,11 +255,11 @@ export function mountMatches(root) {
   }
 
   // ---------- data ----------
-  async function loadLeague(league, date, bypass) {
+  async function loadLeague(league, date, bypass, onUpdate) {
     try {
       // Exact selected date by default; nearest ONLY for leagues the user opted in.
       const fetcher = nearestLeagues.has(league.slug) ? getNearestScoreboard : getExactScoreboard;
-      const data = await fetcher(league.slug, date, { bypassCache: bypass });
+      const data = await fetcher(league.slug, date, { bypassCache: bypass, ...(typeof onUpdate === "function" ? { onUpdate } : {}) });
       return { league, data, error: false };
     } catch {
       return { league, data: null, error: true };
@@ -276,12 +285,28 @@ export function mountMatches(root) {
       render();
     }
     // Parallel fetches; render progressively per league instead of blocking on the slowest.
-    const tasks = LEAGUES.map((l, idx) => loadLeague(l, selectedDate, bypass).then((res) => {
-      if (!mounted || mySeq !== loadSeq) return;
-      groups[idx] = res;
-      syncRegistryAndPulse();
-      render();
-    }));
+    const tasks = LEAGUES.map((l, idx) => {
+      // SWR: a stale localStorage entry renders instantly; when its background
+      // revalidation lands a changed payload, refetch this one league from the
+      // now-fresh caches (no onUpdate => no loop) and re-render just it.
+      let swrHandled = false;
+      const onSwrUpdate = () => {
+        if (swrHandled || !mounted || mySeq !== loadSeq) return;
+        swrHandled = true;
+        loadLeague(l, selectedDate, false).then((res) => {
+          if (!mounted || mySeq !== loadSeq) return;
+          groups[idx] = res;
+          syncRegistryAndPulse();
+          render();
+        });
+      };
+      return loadLeague(l, selectedDate, bypass, onSwrUpdate).then((res) => {
+        if (!mounted || mySeq !== loadSeq) return;
+        groups[idx] = res;
+        syncRegistryAndPulse();
+        render();
+      });
+    });
     await Promise.allSettled(tasks);
     if (!mounted || mySeq !== loadSeq) return; // a newer date/load superseded this one
     groups.forEach((g) => { g.pending = false; });
