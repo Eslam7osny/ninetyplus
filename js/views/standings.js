@@ -1,5 +1,5 @@
 import {
-  TOP5_LEAGUES, esc, formatLocalTime, getLeagueLeaders, getStandings, getUclKnockoutFixtures, leagueBySlug,
+  TOP5_LEAGUES, esc, formatLocalTime, getLeagueLeaders, getLeagueNews, getStandings, getUclKnockoutFixtures, leagueBySlug, safeHttpsUrl,
 } from "../api.js";
 import { getFavoriteClub, getSelectedLeague, setSelectedLeague } from "../store.js";
 import { leagueNameFor, leagueShortFor, t } from "../i18n.js";
@@ -93,11 +93,15 @@ export function mountStandings(root) {
   let error = false;
   let mounted = true;
   let seq = 0;
-  let viewTab = "standings"; // "standings" | "leaders"
+  let viewTab = "overview"; // "overview" | "table" | "leaders" | "news"
   let leaders = null;
   let leadersLoading = false;
   let leadersError = false;
   let leadersSeq = 0;
+  let leagueNews = null;
+  let newsLoading = false;
+  let newsError = false;
+  let newsSeq = 0;
 
   const allEntries = () => (data?.groups || []).flatMap((g) => g.entries);
 
@@ -130,15 +134,99 @@ export function mountStandings(root) {
       return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("standings.leadersUnavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("standings.leadersUnavailableHint"))}</p><button type="button" data-leaders-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
     }
     if (!leaders) return "";
-    const board = (title, rows, renderRow) => `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(title)}">
+    const board = (title, rows, renderRow, footer = "") => `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(title)}">
       <h3 class="font-display font-bold text-white tracking-wide mb-1">${esc(title)}</h3>
-      ${rows?.length ? `<ol class="list-none">${rows.map(renderRow).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">${esc(t("standings.noData"))}</p>`}
+      ${rows?.length ? `<ol class="list-none">${rows.map(renderRow).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">${esc(t("standings.noData"))}</p>`}${footer}
     </section>`;
     return `<div class="grid lg:grid-cols-3 gap-3.5 items-start">
       ${board(t("standings.topScorers"), leaders.scorers, (r) => leaderRow(r, r.value, t("standings.goals")))}
       ${board(t("standings.topAssists"), leaders.assists, (r) => leaderRow(r, r.value, t("standings.assists")))}
       ${board(t("standings.discipline"), leaders.discipline, (r) => leaderRow(r, r.yellow, t("standings.yellowCards"), r.red != null ? `<span class="shrink-0 text-[10px] font-display font-bold text-[#EF4444] border border-[#EF4444]/40 rounded px-1.5 py-0.5">${esc(r.red)} ${esc(t("standings.red"))}</span>` : ""))}
     </div>`;
+  }
+
+  function boardSection(title, rows, renderRow, footer = "") {
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(title)}">
+      <h3 class="font-display font-bold text-white tracking-wide mb-1">${esc(title)}</h3>
+      ${rows?.length ? `<ol class="list-none">${rows.map(renderRow).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">${esc(t("standings.noData"))}</p>`}${footer}
+    </section>`;
+  }
+
+  function miniTableHtml() {
+    const firstGroup = data.groups?.[0];
+    const entries = [...(firstGroup?.entries || allEntries())].sort((a, b) => a.rank - b.rank).slice(0, 5);
+    const total = firstGroup?.entries?.length || entries.length;
+    const rows = entries.map((e) => {
+      const zone = zoneFor(e, leagueSlug, total);
+      const fav = getFavoriteClub();
+      const isFav = fav && String(fav.id) === String(e.team.id);
+      return `<tr class="border-b border-white/[0.05] last:border-b-0 ${isFav ? "bg-[rgba(229,184,75,0.10)]" : ""}">
+        <td class="py-2 pl-2 pr-1 w-11"><span class="inline-block w-1.5 h-4 rounded-full align-middle mr-1.5" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
+        <td class="py-2 px-1.5 min-w-0">${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain shrink-0">` : ""}<span class="truncate text-sm ${isFav ? "text-[#E5B84B] font-bold" : "text-slate-100 group-hover:text-[#E5B84B]"} transition">${esc(e.team.name)}</span></a>` : `<span class="text-sm text-slate-200 truncate">${esc(e.team.name)}</span>`}</td>
+        <td class="py-2 px-1.5 text-right font-display text-slate-200">${esc(e.stats.P ?? "—")}</td>
+        <td class="py-2 px-1.5 text-right font-display ${e.stats.GD === null ? "text-slate-600" : e.stats.GD > 0 ? "text-[#22C55E]" : e.stats.GD < 0 ? "text-[#EF4444]" : "text-slate-200"}">${esc(fmtGD(e.stats.GD))}</td>
+        <td class="py-2 px-1.5 text-right font-display font-bold text-white">${esc(e.stats.Pts ?? "—")}</td>
+      </tr>`;
+    }).join("");
+    return `<section class="glass rounded-2xl overflow-hidden pp-enter" aria-label="${esc(t("standings.tabOverview"))}">
+      <div class="overflow-x-auto pp-scroll"><table class="w-full text-sm">
+        <thead><tr class="border-b border-white/[0.08] text-[11px] uppercase tracking-wider text-slate-500 font-display">
+          <th class="text-left py-2.5 pl-2 pr-1 font-medium">#</th>
+          <th class="text-left py-2.5 px-1.5 font-medium">${esc(t("standings.thTeam"))}</th>
+          <th class="text-right py-2.5 px-1.5 font-medium">${esc(t("standings.thPL"))}</th>
+          <th class="text-right py-2.5 px-1.5 font-medium">${esc(t("standings.thGD"))}</th>
+          <th class="text-right py-2.5 px-1.5 font-medium">${esc(t("standings.thPTS"))}</th>
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="5" class="py-4 px-3 text-sm text-slate-500">${esc(t("standings.noData"))}</td></tr>`}</tbody>
+      </table></div>
+      <div class="px-3 py-2.5 border-t border-white/[0.06]">
+        <button type="button" data-overview-table class="w-full rounded-xl px-3 py-2 text-sm font-semibold border border-[#E5B84B]/50 text-[#E5B84B] hover:bg-[#E5B84B]/10 transition">${esc(t("standings.seeFullTable"))}</button>
+      </div>
+    </section>`;
+  }
+
+  function overviewLeadersHtml() {
+    const allBtn = `<button type="button" data-overview-leaders class="mt-3 text-sm font-semibold text-[#E5B84B] hover:brightness-125 transition">${esc(t("common.all"))}</button>`;
+    if (leadersLoading && !leaders) {
+      return `<div class="grid sm:grid-cols-2 gap-3.5" aria-label="Loading top performers">${[1, 2].map(() => `<div class="glass rounded-2xl p-4"><div class="pp-skeleton h-4 w-36 rounded"></div><div class="pp-skeleton h-36 rounded-xl mt-3"></div></div>`).join("")}</div>`;
+    }
+    if (!leaders) {
+      return `<div class="grid sm:grid-cols-2 gap-3.5">
+        ${boardSection(t("standings.topScorers"), [], null, allBtn)}
+        ${boardSection(t("standings.topAssists"), [], null, allBtn)}
+      </div>`;
+    }
+    return `<div class="grid sm:grid-cols-2 gap-3.5 items-start">
+      ${boardSection(t("standings.topScorers"), (leaders.scorers || []).slice(0, 3), (r) => leaderRow(r, r.value, t("standings.goals")), allBtn)}
+      ${boardSection(t("standings.topAssists"), (leaders.assists || []).slice(0, 3), (r) => leaderRow(r, r.value, t("standings.assists")), allBtn)}
+    </div>`;
+  }
+
+  function leagueNewsHtmlInner() {
+    if (newsLoading && !leagueNews) {
+      return `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5" aria-label="Loading league news">${[1, 2, 3].map(() => `<div class="glass rounded-2xl overflow-hidden"><div class="pp-skeleton h-36"></div><div class="p-4"><div class="pp-skeleton h-4 w-3/4 rounded"></div><div class="pp-skeleton h-3 w-full rounded mt-2"></div></div></div>`).join("")}</div>`;
+    }
+    if (newsError && !leagueNews) {
+      return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="font-display font-bold text-white text-lg">${esc(t("news.unavailable"))}</p><p class="text-sm text-slate-400 mt-1.5 max-w-md mx-auto">${esc(t("news.unavailableHint"))}</p><button type="button" data-league-news-retry class="mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition">${esc(t("common.retry"))}</button></div>`;
+    }
+    const articles = (leagueNews || []).slice(0, 6);
+    if (!articles.length) {
+      return `<div class="glass rounded-2xl px-5 py-10 text-center pp-enter"><p class="text-sm text-slate-400">${esc(t("standings.newsEmpty"))}</p></div>`;
+    }
+    const league = leagueBySlug(leagueSlug);
+    const cards = articles.map((a) => {
+      const imgSrc = safeHttpsUrl(a.image);
+      const linkHref = safeHttpsUrl(a.link);
+      return `<article class="glass rounded-2xl overflow-hidden pp-enter flex flex-col hover:border-[#E5B84B]/35 transition">
+        ${imgSrc ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" decoding="async" class="w-full h-36 object-cover">` : `<span class="w-full h-36 grid place-items-center font-display font-bold text-2xl" style="background:linear-gradient(135deg, ${league.accent}26, transparent); color:${league.accent}">${esc(league.short)}</span>`}
+        <div class="p-4 flex flex-col flex-1">
+          <h4 class="font-display font-bold text-white leading-snug">${esc(a.headline)}</h4>
+          ${a.description ? `<p class="text-sm text-slate-400 leading-relaxed mt-1.5 line-clamp-3">${esc(a.description)}</p>` : ""}
+          <p class="text-[11px] text-slate-500 mt-auto pt-3"><span class="pp-ltr">${esc(formatLocalTime(a.published))}</span> ${esc(t("common.local"))}</p>
+          ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 text-sm font-semibold text-[#E5B84B] hover:brightness-125 transition">${esc(t("news.readStory"))}</a>` : ""}
+        </div></article>`;
+    }).join("");
+    return `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">${cards}</div>`;
   }
 
   function render() {
@@ -179,8 +267,11 @@ export function mountStandings(root) {
       .concat(seasonOpts.filter((s) => s.year !== currentYear)
         .map((s) => `<option value="${esc(s.year)}" ${seasonYear === s.year ? "selected" : ""}>${esc(s.label)}</option>`)).join("");
 
-    const viewToggle = `<div class="flex gap-2 mb-3" role="tablist" aria-label="Standings view">
-      ${[["standings", "standings.tabStandings"], ["leaders", "standings.tabLeaders"]].map(([k, labelKey]) => `<button type="button" role="tab" data-view-tab="${k}" aria-pressed="${viewTab === k}" class="rounded-full px-4 py-1.5 text-sm font-display font-semibold border transition ${viewTab === k ? "bg-[rgba(229,184,75,0.12)] border-[#E5B84B]/50 text-white" : "border-white/12 text-slate-400 hover:text-white hover:border-white/35"}">${esc(t(labelKey))}</button>`).join("")}
+    const viewToggle = `<div class="flex gap-1 sm:gap-2 mb-3 border-b border-white/[0.08] overflow-x-auto pp-no-scrollbar" role="tablist" aria-label="League sections">
+      ${[["overview", "standings.tabOverview"], ["table", "standings.tabTable"], ["leaders", "standings.tabLeaders"], ["news", "standings.tabNews"]].map(([k, labelKey]) => {
+        const active = viewTab === k;
+        return `<button type="button" role="tab" data-view-tab="${k}" aria-selected="${active}" aria-pressed="${active}" class="relative shrink-0 px-3 sm:px-4 py-2.5 text-sm font-display font-semibold whitespace-nowrap transition ${active ? "text-white" : "text-slate-400 hover:text-white"}">${esc(t(labelKey))}${active ? '<span class="absolute inset-x-3 -bottom-px h-[2px] rounded-full" style="background:#E5B84B" aria-hidden="true"></span>' : ""}</button>`;
+      }).join("")}
     </div>`;
     const toolbar = `<div class="glass rounded-2xl p-3 sm:p-4 pp-enter">
       ${viewToggle}
@@ -273,13 +364,18 @@ export function mountStandings(root) {
       <p class="text-sm text-slate-400 mt-3 leading-relaxed">${bracket.isKnockout ? esc(t("standings.knockoutPlotted", { n: tieCount })) : esc(t("standings.knockoutPending"))}</p>`}
     </section>` : "";
 
-    const bodyHtml = viewTab === "leaders" ? leadersHtml() : `${tablesHtml}
-      <div class="grid ${titleHtml ? "lg:grid-cols-3" : "lg:grid-cols-2"} gap-3.5 items-start">
+    const analyticsHtml = `<div class="grid ${titleHtml ? "lg:grid-cols-3" : "lg:grid-cols-2"} gap-3.5 items-start">
         <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide mb-1">${esc(t("standings.topAttacks"))}</h3><ol class="list-none">${attacksHtml}</ol></section>
         <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide mb-1">${esc(t("standings.bestDefenses"))}</h3><ol class="list-none">${defensesHtml}</ol></section>
         ${titleHtml}
-      </div>
-      ${bracketHtml}`;
+      </div>`;
+    const bodyHtml = viewTab === "leaders" ? leadersHtml()
+      : viewTab === "news" ? leagueNewsHtmlInner()
+      : viewTab === "table" ? `${tablesHtml}
+      <div class="space-y-3.5">${analyticsHtml}${bracketHtml}</div>`
+      : `${miniTableHtml()}
+      ${overviewLeadersHtml()}
+      <div class="hidden md:block space-y-3.5">${analyticsHtml}${bracketHtml}</div>`;
     root.innerHTML = `<div class="space-y-3.5">${toolbar}${bodyHtml}</div>`;
     initPlayerAvatars(root);
     const sel = root.querySelector("#pp-season-select");
@@ -316,7 +412,33 @@ export function mountStandings(root) {
     } else {
       bracket = null;
     }
-    if (viewTab === "leaders" && data) await loadLeaders(bypass);
+    if ((viewTab === "leaders" || viewTab === "overview") && data) await loadLeaders(bypass);
+    if (viewTab === "news" && data) await loadLeagueNews(bypass);
+  }
+
+  async function loadLeagueNews(bypass = false) {
+    const mySeqN = ++newsSeq;
+    newsLoading = true;
+    newsError = false;
+    render();
+    let timer = null;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("League news load timeout")), 8000);
+      });
+      const list = await Promise.race([getLeagueNews(leagueSlug, { bypassCache: bypass }), timeout]);
+      if (!mounted || mySeqN !== newsSeq) return;
+      leagueNews = list || [];
+    } catch {
+      if (!mounted || mySeqN !== newsSeq) return;
+      newsError = true;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (mounted && mySeqN === newsSeq) {
+        newsLoading = false;
+        render();
+      }
+    }
   }
 
   async function loadLeaders(bypass = false) {
@@ -360,9 +482,21 @@ export function mountStandings(root) {
     const viewToggle = e.target.closest("[data-view-tab]");
     if (viewToggle) {
       const tabKey = viewToggle.dataset.viewTab;
-      if (tabKey !== viewTab) { viewTab = tabKey; if (tabKey === "leaders") loadLeaders(false); else render(); }
+      if (tabKey !== viewTab) {
+        viewTab = tabKey;
+        if (tabKey === "leaders") loadLeaders(false);
+        else if (tabKey === "news") loadLeagueNews(false);
+        else render();
+      }
       return;
     }
+    if (e.target.closest("[data-overview-table]")) { viewTab = "table"; render(); return; }
+    if (e.target.closest("[data-overview-leaders]")) {
+      viewTab = "leaders";
+      if (leaders) render(); else loadLeaders(false);
+      return;
+    }
+    if (e.target.closest("[data-league-news-retry]")) { loadLeagueNews(true); return; }
     if (e.target.closest("[data-leaders-retry]")) { loadLeaders(true); return; }
     const tab = e.target.closest("[data-league-tab]");
     if (tab) {
@@ -370,7 +504,7 @@ export function mountStandings(root) {
       if (slug === leagueSlug) return;
       leagueSlug = slug;
       seasonYear = null;
-      data = null; bracket = null; leaders = null; error = false;
+      data = null; bracket = null; leaders = null; leagueNews = null; newsError = false; error = false;
       setSelectedLeague(slug);
       load(false);
       return;
@@ -381,7 +515,7 @@ export function mountStandings(root) {
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-season-select") {
       seasonYear = e.target.value ? Number(e.target.value) : null;
-      data = null; bracket = null; leaders = null;
+      data = null; bracket = null; leaders = null; leagueNews = null; newsError = false;
       load(false);
     }
   }, { signal: abort.signal });
@@ -394,6 +528,7 @@ export function mountStandings(root) {
     abort.abort();
     seq += 1;
     leadersSeq += 1;
+    newsSeq += 1;
     teardownPlayerAvatars();
     window.removeEventListener("pp:refresh", onRefresh);
     window.removeEventListener("pp:favorite-changed", onFavorite);

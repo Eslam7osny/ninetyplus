@@ -886,18 +886,48 @@ function normPlayer(p, starter) {
     posAbbr: p?.position?.abbreviation || "",
     formationPlace: Number(p?.formationPlace || 0),
     starter,
+    // ESPN summary rosters carry no captain flag today; capture any plausible
+    // source defensively so `(c)` renders cleanly whenever the feed provides it.
+    captain: !!(p?.captain || p?.isCaptain || a?.captain || a?.isCaptain || p?.leader),
     subbedIn: !!p?.subbedIn,
     subbedOut: !!p?.subbedOut,
-    replacedName: p?.subbedInFor?.athlete?.displayName || "",
+    replacedName: p?.subbedInFor?.athlete?.displayName || p?.subbedInFor?.displayName || "",
+    replacementName: p?.subbedOutFor?.athlete?.displayName || p?.subbedOutFor?.displayName || "",
   };
+}
+function coachNameFromEntry(entry) {
+  const pick = (c) => {
+    if (!c) return "";
+    if (typeof c === "string") return c;
+    return c.displayName || c.name || c.athlete?.displayName || c.athlete?.name || "";
+  };
+  return pick(entry?.coach) || pick((entry?.coaches || [])[0]) || "";
 }
 function normSideLineup(rosterEntry) {
   const players = (rosterEntry?.roster || []).map((p) => normPlayer(p, !!p?.starter));
   return {
     formation: rosterEntry?.formation || "",
+    coachName: coachNameFromEntry(rosterEntry),
     starters: players.filter((p) => p.starter),
     bench: players.filter((p) => !p.starter),
   };
+}
+function roundInfoFrom(comp, json) {
+  const candidates = [
+    comp?.round?.displayName, comp?.round?.name,
+    comp?.stage?.displayName, comp?.stage?.name,
+    comp?.notes?.[0]?.headline,
+  ];
+  for (const c of candidates) {
+    const s = String(c || "").trim();
+    if (s && /round|matchday|matchweek|group|quarter|semi|final|knockout/i.test(s)) return s;
+  }
+  // Some feeds label the round only in a note headline/text (e.g. "Round of 16").
+  for (const n of comp?.notes || []) {
+    const s = String(n?.headline || n?.text || "").trim();
+    if (s && /^(round|quarter[-\s]?final|semi[-\s]?final|final\b|group\b|matchday|matchweek)/i.test(s)) return s;
+  }
+  return "";
 }
 function normH2HGame(ev) {
   const comps = ev?.competitors || [];
@@ -972,12 +1002,15 @@ export async function getMatchSummary(leagueSlug, eventId, opts = {}) {
     leagueSlug,
     leagueName: league.name,
     leagueShort: league.short,
+    seasonName: json?.header?.season?.name || comp.groups?.name || "",
+    roundInfo: roundInfoFrom(comp, json),
     accent: league.accent,
     eventId: String(eventId),
     dateISO: comp.date || "",
     status,
     statusDetail: st.shortDetail || st.detail || (status === "live" ? "Live" : status === "finished" ? "FT" : "Scheduled"),
     displayClock: comp.status?.displayClock || "",
+    period: comp.status?.period ?? null,
     home, away,
     venue: {
       name: comp.venue?.fullName || json?.gameInfo?.venue?.fullName || "",

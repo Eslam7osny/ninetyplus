@@ -114,12 +114,12 @@ export function playerAvatarHtml(player, { sizeClass = "w-12 h-12", textClass = 
 }
 
 /** Head Coach card used at the top of both squad roster views. */
-export function coachCardHtml(coach, teamName = "") {
+export function coachCardHtml(coach, teamName = "", { label = "HEAD COACH" } = {}) {
   if (!coach?.name) return "";
-  return `<section class="glass rounded-2xl p-4 flex items-center gap-4 pp-enter border-amber-300/25" style="border-color:rgba(252,211,77,0.28)" aria-label="Head coach">
+  return `<section class="glass rounded-2xl p-4 flex items-center gap-4 pp-enter border-amber-300/25" style="border-color:rgba(252,211,77,0.28)" aria-label="${esc(label)}">
     ${playerAvatarHtml(coach, { sizeClass: "w-16 h-16", textClass: "text-xl", style: "border:1px solid rgba(252,211,77,0.55)", teamName, isCoach: true })}
     <div class="min-w-0">
-      <span class="inline-block text-[10px] font-display font-bold tracking-[0.16em] text-[#1A1200] bg-amber-300 rounded px-1.5 py-0.5">HEAD COACH</span>
+      <span class="inline-block text-[10px] font-display font-bold tracking-[0.16em] text-[#1A1200] bg-amber-300 rounded px-1.5 py-0.5">${esc(label)}</span>
       <h3 class="font-display font-bold text-white text-lg leading-tight mt-1.5 truncate">${esc(coach.name)}</h3>
       <p class="text-xs text-slate-400 mt-0.5">${esc([teamName, coach.nationality].filter(Boolean).join(" · "))}</p>
     </div>

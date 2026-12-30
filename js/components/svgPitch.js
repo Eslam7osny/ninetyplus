@@ -2,22 +2,29 @@ import { esc, safeHttpsUrl } from "../api.js";
 import { t } from "../i18n.js";
 import { getCachedPhotoSync, resolvePlayerPhoto } from "../playerPhotos.js";
 
-// Interactive SVG pitch: Tactical Lineup / Heatmap / Shot Map.
+// Interactive SVG pitch: Tactical Lineup / Goals & Shot Map.
 // Coordinates: event fieldPositionX/Y are 0-100 in the shooting team's
 // attacking direction (toward 100). Away events are mirrored (100-x) so both
 // teams attack their real goal on one shared pitch.
+// v1.5: the misleading derived "Heatmap" tab was removed (ESPN provides no
+// player touch coordinates) and the shot map toggle only appears when the
+// match actually has coordinate events. On mobile (<768px) the tactical
+// lineup renders as a portrait pitch — home GK at top attacking down,
+// away GK at bottom attacking up — with larger markers and clean labels.
 const PW = 800, PH = 520;
 const PX = 36, PY = 30, PWID = PW - PX * 2, PHEI = PH - PY * 2;
 const CX = PX + PWID / 2, CY = PY + PHEI / 2;
+// Portrait (vertical) pitch geometry for mobile tactical lineups / shot map.
+const VW = 420, VH = 760;
+const VMX = 24, VMY = 28, VWI = VW - VMX * 2, VHI = VH - VMY * 2;
+const VCX = VMX + VWI / 2, VCY = VMY + VHI / 2;
 
-const MODES = [
-  { key: "tactical", labelKey: "pitch.tactical" },
-  { key: "heatmap", labelKey: "pitch.heatmap" },
-  { key: "shots", labelKey: "pitch.shots" },
-];
+const BASE_MODES = [{ key: "tactical", labelKey: "pitch.tactical" }];
 
 function plotX(x100) { return PX + (x100 / 100) * PWID; }
 function plotY(y100) { return PY + (y100 / 100) * PHEI; }
+function plotXV(point) { return VMX + (point.y / 100) * VWI; }
+function plotYV(point) { return VMY + (point.x / 100) * VHI; }
 function mirror(coord, side) { return side === "away" ? { x: 100 - coord.x, y: coord.y } : coord; }
 
 function pitchLines() {
@@ -35,6 +42,23 @@ function pitchLines() {
   <circle cx="${PX + PWID - 80}" cy="${CY}" r="2.6" fill="rgba(255,255,255,0.55)"/>
   <circle cx="${PX + 80}" cy="${CY}" r="42" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/>
   <circle cx="${PX + PWID - 80}" cy="${CY}" r="42" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/>`;
+}
+
+function pitchLinesVertical() {
+  const boxW = 230, boxH = 92, sixW = 120, sixH = 42;
+  return `
+  <rect x="${VMX}" y="${VMY}" width="${VWI}" height="${VHI}" rx="8" fill="rgba(34,197,94,0.05)" stroke="rgba(255,255,255,0.35)" stroke-width="1.6"/>
+  <line x1="${VMX}" y1="${VCY}" x2="${VMX + VWI}" y2="${VCY}" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
+  <circle cx="${VCX}" cy="${VCY}" r="58" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
+  <circle cx="${VCX}" cy="${VCY}" r="3" fill="rgba(255,255,255,0.5)"/>
+  <rect x="${VCX - boxW / 2}" y="${VMY}" width="${boxW}" height="${boxH}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
+  <rect x="${VCX - boxW / 2}" y="${VMY + VHI - boxH}" width="${boxW}" height="${boxH}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.4"/>
+  <rect x="${VCX - sixW / 2}" y="${VMY}" width="${sixW}" height="${sixH}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+  <rect x="${VCX - sixW / 2}" y="${VMY + VHI - sixH}" width="${sixW}" height="${sixH}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+  <circle cx="${VCX}" cy="${VMY + 66}" r="2.6" fill="rgba(255,255,255,0.55)"/>
+  <circle cx="${VCX}" cy="${VMY + VHI - 66}" r="2.6" fill="rgba(255,255,255,0.55)"/>
+  <path d="M${VCX - 44} ${VMY + boxH} Q${VCX} ${VMY + boxH + 38} ${VCX + 44} ${VMY + boxH}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/>
+  <path d="M${VCX - 44} ${VMY + VHI - boxH} Q${VCX} ${VMY + VHI - boxH - 38} ${VCX + 44} ${VMY + VHI - boxH}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/>`;
 }
 
 export function posGroup(p) {
@@ -64,21 +88,70 @@ function groupedStarters(starters) {
   return lines.filter((g) => g.length);
 }
 
-function playerMarker(x, y, p, side, href, teamName) {
+const normName = (s) => String(s || "").trim().toLowerCase();
+
+/** Per-player event badges derived from the match timeline (name-matched). */
+function badgesForPlayer(p, events) {
+  const names = new Set([normName(p.name), normName(p.shortName)].filter(Boolean));
+  const match = (evt, idx) => names.has(normName((evt.participants || [])[idx]));
+  const out = { goals: 0, yellow: 0, red: 0, subIn: null, subOut: null };
+  for (const e of events || []) {
+    if (e.kind === "goal" && match(e, 0)) out.goals += 1;
+    else if (e.kind === "yellow" && match(e, 0)) out.yellow += 1;
+    else if (e.kind === "red" && match(e, 0)) out.red += 1;
+    else if (e.kind === "sub" && match(e, 0)) out.subIn = e.minute || "";
+    else if (e.kind === "sub" && match(e, 1)) out.subOut = e.minute || "";
+  }
+  return out;
+}
+
+function badgeClusterSvg(x, y, r, badges, maxX) {
+  if (!badges || (!badges.goals && !badges.yellow && !badges.red && !badges.subIn && !badges.subOut)) return "";
+  const items = [];
+  if (badges.goals) items.push({ w: badges.goals > 1 ? 24 : 17, svg: (bx) => `<rect x="${bx}" y="0" width="${badges.goals > 1 ? 24 : 17}" height="13" rx="6.5" fill="#22C55E" stroke="rgba(255,255,255,0.85)" stroke-width="1"/><text x="${bx + (badges.goals > 1 ? 12 : 8.5)}" y="10" text-anchor="middle" font-size="8.5" font-weight="700" fill="#FFFFFF">⚽${badges.goals > 1 ? badges.goals : ""}</text>` });
+  if (badges.yellow) items.push({ w: 11, svg: (bx) => `<rect x="${bx + 1}" y="0" width="10" height="13" rx="2" fill="#FBBF24" stroke="rgba(255,255,255,0.85)" stroke-width="1"/>` });
+  if (badges.red) items.push({ w: 11, svg: (bx) => `<rect x="${bx + 1}" y="0" width="10" height="13" rx="2" fill="#EF4444" stroke="rgba(255,255,255,0.85)" stroke-width="1"/>` });
+  if (badges.subIn) items.push({ w: 15, svg: (bx) => `<circle cx="${bx + 7.5}" cy="6.5" r="7" fill="#22C55E" stroke="rgba(255,255,255,0.85)" stroke-width="1"/><text x="${bx + 7.5}" y="10.5" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">↑</text>` });
+  if (badges.subOut) items.push({ w: 15, svg: (bx) => `<circle cx="${bx + 7.5}" cy="6.5" r="7" fill="#EF4444" stroke="rgba(255,255,255,0.85)" stroke-width="1"/><text x="${bx + 7.5}" y="10.5" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">↓</text>` });
+  const totalW = items.reduce((s, i) => s + i.w + 3, 0) - 3;
+  const startRight = x + r - 4;
+  const goLeft = startRight + totalW > maxX;
+  const startX = goLeft ? x - r + 4 - totalW : startRight;
+  const parts = [];
+  const summary = [
+    badges.goals ? `${badges.goals} ⚽` : "",
+    badges.yellow ? "Yellow card" : "",
+    badges.red ? "Red card" : "",
+    badges.subIn ? `Sub on ${badges.subIn}` : "",
+    badges.subOut ? `Sub off ${badges.subOut}` : "",
+  ].filter(Boolean).join(" · ");
+  let cx = startX;
+  for (const it of items) { parts.push(it.svg(cx)); cx += it.w + 3; }
+  return `<g class="pp-player-badges" data-badge-summary="${esc(summary)}"><title>${esc(summary)}</title>${parts.join("")}</g>`;
+}
+
+function playerMarker(x, y, p, side, href, teamName, opts = {}) {
   const grad = side === "home" ? "url(#ppHomeGrad)" : "url(#ppAwayGrad)";
-  const label = p.jersey !== "" && p.jersey != null ? String(p.jersey) : (p.posAbbr || "?");
-  const clipId = `ppClip-${side}-${String(p.id || "x").replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const r = opts.r || 16;
+  const label = opts.label !== undefined ? opts.label : (p.jersey !== "" && p.jersey != null ? String(p.jersey) : (p.posAbbr || "?"));
+  const clipId = `ppClip-${esc(opts.variant || "h")}-${side}-${String(p.id || "x").replace(/[^A-Za-z0-9_-]/g, "")}`;
   const cached = getCachedPhotoSync(p);
   const cachedUrl = cached.state === "hit" ? safeHttpsUrl(cached.url) : "";
   const hasJersey = p.jersey !== "" && p.jersey != null;
-  const inner = `<g class="pp-pitch-node" data-pitch-player data-player-id="${esc(p.id || "")}" data-player-name="${esc(p.name || "")}" data-team-name="${esc(teamName || "")}" data-px="${x}" data-py="${y}" data-clip="${clipId}">
-    <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}</title>
-    <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="16"/></clipPath>
-    <circle class="pp-node-ring" cx="${x}" cy="${y}" r="16" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
-    <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#14161C">${esc(label)}</text>
-    ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - 16}" y="${y - 16}" width="32" height="32" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" data-fade-in="1"/>` : ""}
-    ${hasJersey ? `<g class="pp-jersey-pill"><rect x="${x + 6}" y="${y + 8}" width="16" height="11" rx="4" fill="#16181F" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + 14}" y="${y + 16.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
-    <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="rgba(230,234,242,0.92)">${esc(p.shortName || p.name)}</text>
+  const showPill = opts.pill !== false && hasJersey;
+  const badgeSvg = opts.badges ? badgeClusterSvg(x, y, r, opts.badges, opts.maxX || PW - 6) : "";
+  const badgeGroup = badgeSvg ? `<g transform="translate(0 ${y - r - 6})">${badgeSvg}</g>` : "";
+  const captainSuffix = p.captain ? " (c)" : "";
+  const nameLabel = `${esc(opts.nameLabel || p.shortName || p.name)}${captainSuffix}`;
+  const inner = `<g class="pp-pitch-node" data-pitch-player data-player-id="${esc(p.id || "")}" data-player-name="${esc(p.name || "")}" data-team-name="${esc(teamName || "")}" data-px="${x}" data-py="${y}" data-r="${r}" data-clip="${clipId}">
+    <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}${captainSuffix}${opts.badgeSummary ? ` · ${esc(opts.badgeSummary)}` : ""}</title>
+    <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>
+    <circle class="pp-node-ring" cx="${x}" cy="${y}" r="${r}" fill="${grad}" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
+    <text x="${x}" y="${y + r * 0.28}" text-anchor="middle" font-size="${Math.max(9, r * 0.72)}" font-weight="700" fill="#14161C">${esc(label)}</text>
+    ${cachedUrl ? `<image href="${esc(cachedUrl)}" x="${x - r}" y="${y - r}" width="${r * 2}" height="${r * 2}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" class="pp-pitch-photo" style="opacity:0;transition:opacity .5s" data-fade-in="1"/>` : ""}
+    ${showPill ? `<g class="pp-jersey-pill"><rect x="${x + r * 0.38}" y="${y + r * 0.5}" width="16" height="11" rx="4" fill="#16181F" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/><text x="${x + r * 0.38 + 8}" y="${y + r * 0.5 + 8.5}" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF">#${esc(p.jersey)}</text></g>` : ""}
+    ${opts.nameLabel !== null ? `<text x="${x}" y="${y + r + (opts.nameDy || 14)}" text-anchor="middle" font-size="${opts.nameFont || 10.5}" font-weight="${opts.nameWeight || 400}" fill="rgba(230,234,242,0.95)">${opts.nameLabelHtml !== undefined ? opts.nameLabelHtml : nameLabel}</text>` : ""}
+    ${badgeGroup}
   </g>`;
   return href ? `<a href="${esc(href)}" class="pp-pitch-link">${inner}</a>` : inner;
 }
@@ -97,10 +170,11 @@ export function initPitchPhotos(container) {
       const url = safeHttpsUrl(rawUrl);
       if (!url || g.querySelector("image.pp-pitch-photo")) return;
       const x = Number(g.dataset.px), y = Number(g.dataset.py);
+      const r = Number(g.dataset.r || 16);
       const img = document.createElementNS(SVGNS, "image");
       img.setAttribute("href", url);
-      img.setAttribute("x", x - 16); img.setAttribute("y", y - 16);
-      img.setAttribute("width", "32"); img.setAttribute("height", "32");
+      img.setAttribute("x", x - r); img.setAttribute("y", y - r);
+      img.setAttribute("width", r * 2); img.setAttribute("height", r * 2);
       img.setAttribute("clip-path", `url(#${g.dataset.clip})`);
       img.setAttribute("preserveAspectRatio", "xMidYMid slice");
       img.setAttribute("class", "pp-pitch-photo");
@@ -130,7 +204,49 @@ function tacticalSide(lineup, side, linkFor = null, teamName = "") {
     players.forEach((p, pi) => {
       const yRange = PHEI - 96;
       const y = PY + 48 + (players.length === 1 ? yRange / 2 : (pi / (players.length - 1)) * yRange);
-      svg += playerMarker(x, y, p, side, linkFor ? linkFor(p) : null, teamName);
+      svg += playerMarker(x, y, p, side, linkFor ? linkFor(p) : null, teamName, { variant: "h" });
+    });
+  });
+  return svg;
+}
+
+function verticalLabelName(p) {
+  const base = p.shortName || p.name || "";
+  return base;
+}
+
+function tacticalSideVertical(lineup, side, linkFor = null, teamName = "", events = []) {
+  const starters = lineup?.starters || [];
+  if (!starters.length) return "";
+  const nonEmpty = groupedStarters(starters);
+  const isHome = side === "home";
+  const goalInset = 46;
+  const fromGoalY = isHome ? VMY + goalInset : VMY + VHI - goalInset;
+  const nearCentreY = isHome ? VCY - goalInset : VCY + goalInset;
+  let svg = "";
+  nonEmpty.forEach((players, li) => {
+    const t = nonEmpty.length === 1 ? 0 : li / (nonEmpty.length - 1);
+    const y = fromGoalY + (nearCentreY - fromGoalY) * t;
+    const xPad = 44, xSpan = VWI - xPad * 2;
+    players.forEach((p, pi) => {
+      const x = players.length === 1 ? VCX : VMX + xPad + (pi / (players.length - 1)) * xSpan;
+      const badges = badgesForPlayer(p, events);
+      const badgeSummary = [
+        badges.goals ? `${badges.goals} goal${badges.goals > 1 ? "s" : ""}` : "",
+        badges.yellow ? "Yellow card" : "",
+        badges.red ? "Red card" : "",
+        badges.subIn ? `On ${badges.subIn}` : "",
+        badges.subOut ? `Off ${badges.subOut}` : "",
+      ].filter(Boolean).join(" · ");
+      const jerseyPrefix = p.jersey !== "" && p.jersey != null ? `#${p.jersey} ` : "";
+      const nameFont = players.length >= 5 ? 8.5 : players.length === 4 ? 9.5 : 11;
+      svg += playerMarker(x, y, p, side, linkFor ? linkFor(p) : null, teamName, {
+        variant: "v", r: 18, pill: false, badges, maxX: VMX + VWI - 4,
+        badgeSummary,
+        nameLabel: verticalLabelName(p),
+        nameLabelHtml: `${esc(jerseyPrefix)}${esc(verticalLabelName(p))}${p.captain ? " (c)" : ""}`,
+        nameFont, nameWeight: 600, nameDy: 16,
+      });
     });
   });
   return svg;
@@ -141,77 +257,63 @@ function coordinatedEvents(data) {
     .map((e) => ({ ...e, point: mirror(e.coords, e.teamSide) }));
 }
 
-function heatmapSvg(data) {
+function shotMapSvg(data, vertical = false) {
   const pts = coordinatedEvents(data);
-  if (!pts.length) return pitchLines();
-  const cols = 8, rows = 5, cw = PWID / cols, ch = PHEI / rows;
-  const grid = Array.from({ length: cols * rows }, () => 0);
-  for (const p of pts) {
-    const c = Math.min(cols - 1, Math.max(0, Math.floor((p.point.x / 100) * cols)));
-    const r = Math.min(rows - 1, Math.max(0, Math.floor((p.point.y / 100) * rows)));
-    grid[r * cols + c] += 1;
-  }
-  const max = Math.max(...grid, 1);
-  let svg = pitchLines();
-  grid.forEach((n, i) => {
-    if (!n) return;
-    const c = i % cols, r = Math.floor(i / cols);
-    const t = n / max;
-    svg += `<rect x="${PX + c * cw}" y="${PY + r * ch}" width="${cw}" height="${ch}" fill="rgba(255,70,85,${(0.14 + t * 0.4).toFixed(2)})"/>`;
-  });
-  for (const p of pts) {
-    svg += `<circle cx="${plotX(p.point.x)}" cy="${plotY(p.point.y)}" r="40" fill="url(#ppHeatGrad)" opacity="0.75"><title>${esc(p.minute)} ${esc(p.participants?.[0] || "")} — ${esc(p.shortText)}</title></circle>`;
-  }
-  return svg;
-}
-
-function shotMapSvg(data) {
-  const pts = coordinatedEvents(data);
-  let svg = pitchLines();
+  let svg = vertical ? pitchLinesVertical() : pitchLines();
+  const W = vertical ? VW : PW;
   for (const p of pts) {
     const stroke = p.teamSide === "home" ? "#E5B84B" : "#93A5BB";
-    svg += `<g><title>${esc(p.minute)} ${esc(p.participants?.[0] || "")}${p.penalty ? " (penalty)" : ""}${p.ownGoal ? " (own goal)" : ""} — ${esc(p.shortText)}</title>
-      <circle cx="${plotX(p.point.x)}" cy="${plotY(p.point.y)}" r="11" fill="rgba(7,9,15,0.55)" stroke="${stroke}" stroke-width="2.2"/>
-      <circle cx="${plotX(p.point.x)}" cy="${plotY(p.point.y)}" r="3.2" fill="${stroke}"/>
-      <text x="${plotX(p.point.x)}" y="${plotY(p.point.y) - 16}" text-anchor="middle" font-size="10" font-weight="700" fill="${stroke}">${esc(p.minute)}</text>
+    const playerName = p.participants?.[0] || p.shortText || "";
+    const cx = vertical ? plotXV(p.point) : plotX(p.point.x);
+    const cy = vertical ? plotYV(p.point) : plotY(p.point.y);
+    const label = `${p.minute || ""} ${playerName}`.trim();
+    const anchorStart = cx < W * 0.55;
+    const labelX = anchorStart ? cx + 15 : cx - 15;
+    const tip = `${p.minute || "—"} · ${playerName}${p.penalty ? " (penalty)" : ""}${p.ownGoal ? " (own goal)" : ""}`;
+    svg += `<g class="pp-shot-marker" data-shot-marker data-shot-tip="${esc(tip)}" tabindex="0" role="button" aria-label="${esc(tip)}" style="cursor:pointer">
+      <title>${esc(tip)} — ${esc(p.shortText || "")}</title>
+      <circle cx="${cx}" cy="${cy}" r="17" fill="transparent" stroke="none" style="pointer-events:all"/>
+      <circle cx="${cx}" cy="${cy}" r="12" fill="rgba(7,9,15,0.6)" stroke="${stroke}" stroke-width="2.4"/>
+      <circle cx="${cx}" cy="${cy}" r="3.4" fill="${stroke}"/>
+      <text x="${labelX}" y="${cy + 4}" text-anchor="${anchorStart ? "start" : "end"}" font-size="11" font-weight="700" fill="${stroke}">${esc(label)}</text>
     </g>`;
   }
   return svg;
 }
 
-function pitchSvg(data, mode) {
+function pitchSvg(data, mode, vertical = false) {
   const defs = `<defs>
     <linearGradient id="ppHomeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E5B84B"/><stop offset="1" stop-color="#C9962E"/></linearGradient>
     <linearGradient id="ppAwayGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93A5BB"/><stop offset="1" stop-color="#7C8DA6"/></linearGradient>
-    <radialGradient id="ppHeatGrad"><stop offset="0" stop-color="rgba(255,214,64,0.85)"/><stop offset="0.45" stop-color="rgba(255,84,112,0.55)"/><stop offset="1" stop-color="rgba(239,68,68,0)"/></radialGradient>
   </defs>`;
   let body = "";
-  if (mode === "heatmap") body = heatmapSvg(data);
-  else if (mode === "shots") body = shotMapSvg(data);
-  else body = pitchLines()
+  if (mode === "shots") {
+    body = shotMapSvg(data, vertical);
+    return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${vertical ? VW : PW} ${vertical ? VH : PH}" role="img" aria-label="Goals and shot map pitch">${defs}${body}</svg>`;
+  }
+  if (vertical) {
+    body = pitchLinesVertical()
+      + tacticalSideVertical(data.homeLineup, "home", (p) => (data.leagueSlug && data.homeTeamId ? `#player/${data.leagueSlug}/${data.homeTeamId}/${p.id}` : null), data.homeTeamName || data.homeName || "", data.events)
+      + tacticalSideVertical(data.awayLineup, "away", (p) => (data.leagueSlug && data.awayTeamId ? `#player/${data.leagueSlug}/${data.awayTeamId}/${p.id}` : null), data.awayTeamName || data.awayName || "", data.events);
+    return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Vertical tactical lineup pitch">${defs}${body}</svg>`;
+  }
+  body = pitchLines()
     + tacticalSide(data.homeLineup, "home", (p) => (data.leagueSlug && data.homeTeamId ? `#player/${data.leagueSlug}/${data.homeTeamId}/${p.id}` : null), data.homeTeamName || data.homeName || "")
     + tacticalSide(data.awayLineup, "away", (p) => (data.leagueSlug && data.awayTeamId ? `#player/${data.leagueSlug}/${data.awayTeamId}/${p.id}` : null), data.awayTeamName || data.awayName || "");
-  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="Interactive football pitch, ${esc(mode)} view">${defs}${body}</svg>`;
+  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="Interactive football pitch, tactical view">${defs}${body}</svg>`;
 }
 
 function noticeFor(data, mode) {
   const hasLineups = (data.homeLineup?.starters?.length || 0) > 0 || (data.awayLineup?.starters?.length || 0) > 0;
   const pts = coordinatedEvents(data).length;
-  const shots = data.stats;
-  const totalShots = `${shots?.home?.totalShots?.value ?? "–"} – ${shots?.away?.totalShots?.value ?? "–"}`;
   if (mode === "tactical") {
     return hasLineups
       ? null
       : "Lineups not available yet — confirmed starting XIs appear closer to kickoff.";
   }
-  if (mode === "heatmap") {
-    return pts
-      ? `Derived from ${pts} events with pitch coordinates (scoring plays). Full player-tracking heatmap data isn't available for this match; away events are mirrored to their attacking goal.`
-      : "Heatmap data isn't available for this match yet.";
-  }
   return pts
-    ? `Shot map plotted from ${pts} scoring events with coordinates (xG values aren't provided by this feed). Total shots — home: ${totalShots} away. Away events mirrored to their attacking goal.`
-    : "Shot coordinates aren't available for this match yet — no scoring events with pitch positions have been recorded.";
+    ? `Plotted from ${pts} goal event(s) with pitch coordinates. Away events are mirrored to their attacking goal.`
+    : "Shot coordinates aren't available for this match yet.";
 }
 
 /** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */
@@ -223,7 +325,7 @@ export function zonePitchSvg(groupKey) {
     3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(208,140,74,0.16)", stroke: "#D08C4A", dx: PX + PWID - 105, dy: CY, labelKey: "groups.fwd" },
   };
   const z = zones[groupKey] || zones[2];
-  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(t(z.labelKey))}">;
+  return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(t(z.labelKey))}">
     ${pitchLines()}
     <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="${z.fill}" stroke="${z.stroke}" stroke-width="2" stroke-dasharray="7 5"/>
     <circle cx="${z.dx}" cy="${z.dy}" r="17" fill="${z.stroke}" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
@@ -234,31 +336,85 @@ export function zonePitchSvg(groupKey) {
 
 export function createPitch(container, data) {
   let mode = "tactical";
+  const shotPts = coordinatedEvents(data);
+  const modes = [...BASE_MODES, ...(shotPts.length ? [{ key: "shots", labelKey: "pitch.shots" }] : [])];
+  const mq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(max-width: 767px)") : null;
+  // Container-aware orientation: an explicit `orientation`/`compact` option
+  // (split-pane side preview) forces the portrait pitch at any viewport
+  // width; otherwise portrait only below 768px, landscape on wider screens.
+  const forcedOrientation = data.orientation === "vertical" || data.compact === true
+    ? "vertical"
+    : data.orientation === "horizontal" ? "horizontal" : null;
+  let isVertical = forcedOrientation ? forcedOrientation === "vertical" : !!(mq && mq.matches);
+
   function render() {
+    if (mode === "shots" && !shotPts.length) mode = "tactical";
+    if (!modes.some((m) => m.key === mode)) mode = "tactical";
     const notice = noticeFor(data, mode);
+    const shotLegend = mode === "shots" ? `<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-[11px] text-slate-400">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#E5B84B"></span>${esc(data.homeName || "Home")}</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#93A5BB"></span>${esc(data.awayName || "Away")}</span>
+        <span class="text-slate-500">${esc(t("pitch.shotTip"))}</span>
+      </div>
+      <p data-shot-tip class="mt-2 text-sm text-slate-300 bg-white/[0.04] border border-white/10 rounded-xl px-3.5 py-2.5 min-h-[42px]" aria-live="polite">${esc(t("pitch.shotTip"))}</p>` : "";
     container.innerHTML = `
       <div class="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Pitch view modes">
-        ${MODES.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(m.labelKey))}</button>`).join("")}
+        ${modes.map((m) => `<button type="button" role="tab" data-pitch-mode="${m.key}" aria-pressed="${mode === m.key}" class="rounded-full px-3.5 py-1.5 text-sm font-medium border transition ${mode === m.key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(m.labelKey))}</button>`).join("")}
       </div>
-      ${pitchSvg(data, mode)}
+      ${pitchSvg(data, mode, isVertical)}
       <div class="flex items-center gap-4 mt-2 text-[11px] text-slate-400">
         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#E5B84B"></span>${esc(data.homeName || "Home")}${data.homeFormation ? ` · ${esc(data.homeFormation)}` : ""}</span>
         <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#93A5BB"></span>${esc(data.awayName || "Away")}${data.awayFormation ? ` · ${esc(data.awayFormation)}` : ""}</span>
       </div>
+      ${shotLegend}
       ${notice ? `<p class="mt-3 text-sm text-amber-200/90 bg-amber-300/[0.06] border border-amber-300/25 rounded-xl px-3.5 py-2.5 leading-relaxed">${esc(notice)}</p>` : ""}`;
     if (mode === "tactical") initPitchPhotos(container);
   }
+
+  function showShotTip(el) {
+    const tip = el?.dataset?.shotTip;
+    if (!tip) return;
+    const box = container.querySelector("[data-shot-tip]");
+    if (box) box.textContent = tip;
+  }
   function onClick(e) {
+    const marker = e.target.closest?.("[data-shot-marker]");
+    if (marker) { showShotTip(marker); return; }
     const btn = e.target.closest("[data-pitch-mode]");
     if (!btn || btn.dataset.pitchMode === mode) return;
     mode = btn.dataset.pitchMode;
+    if (!modes.some((m) => m.key === mode)) return;
+    render();
+  }
+  function onPointerOver(e) {
+    const marker = e.target.closest?.("[data-shot-marker]");
+    if (marker) showShotTip(marker);
+  }
+  function onMqChange(e) {
+    if (forcedOrientation) return; // container decides, not the viewport
+    const next = !!e.matches;
+    if (next === isVertical) return;
+    isVertical = next;
     render();
   }
   container.addEventListener("click", onClick);
+  container.addEventListener("pointerover", onPointerOver);
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener("change", onMqChange);
+    else if (mq.addListener) mq.addListener(onMqChange);
+  }
   render();
   return {
-    setMode(m) { if (MODES.some((x) => x.key === m)) { mode = m; render(); } },
+    setMode(m) { if (modes.some((x) => x.key === m)) { mode = m; render(); } },
     getMode: () => mode,
-    destroy() { container.removeEventListener("click", onClick); container.innerHTML = ""; },
+    destroy() {
+      container.removeEventListener("click", onClick);
+      container.removeEventListener("pointerover", onPointerOver);
+      if (mq) {
+        if (mq.removeEventListener) mq.removeEventListener("change", onMqChange);
+        else if (mq.removeListener) mq.removeListener(onMqChange);
+      }
+      container.innerHTML = "";
+    },
   };
 }

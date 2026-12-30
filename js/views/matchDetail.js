@@ -1,9 +1,10 @@
 import {
-  esc, formatDateLabel, formatLocalTime, getMatchSummary, localYYYYMMDDOfISO, registerLoadedMatches,
+  esc, formatDateLabel, formatLocalTime, getCurrentCoach, getMatchSummary, getStandings,
+  localYYYYMMDDOfISO, registerLoadedMatches,
 } from "../api.js";
 import { isStarred, toggleStar, tryManualRefresh } from "../store.js";
 import { createPitch } from "../components/svgPitch.js";
-import { initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
+import { coachCardHtml, initPlayerAvatars, playerAvatarHtml } from "../components/playerAvatar.js";
 import { leagueNameFor, t } from "../i18n.js";
 
 const STAT_DEFS = [
@@ -36,7 +37,11 @@ function fmtStat(v, def) {
   return s + (def.suffix || "");
 }
 
-export function mountMatchDetail(root, leagueSlug, eventId) {
+export function mountMatchDetail(root, leagueSlug, eventId, opts = {}) {
+  // Compact = narrow container (desktop split-pane side preview): force the
+  // vertical pitch and stack coach/lineup columns so names never truncate.
+  // Full-page routes pass no opts and keep the wide landscape pitch >=768px.
+  const isCompactPreview = opts.compact === true || opts.orientation === "vertical";
   let summary = null;
   let loading = true;
   let error = false;
@@ -45,7 +50,13 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   let pulseTimer = null;
   let pitchCtl = null;
   let activeTab = null; // null until first summary loads -> smart default below
+  let coaches = { home: null, away: null };
+  let coachSeq = 0;
+  let miniEntries = null; // { home, away } standings entries once resolved
+  let miniSeq = 0;
+  let lineupTeamSide = "home"; // mobile bench switcher selection
   const matchKey = `${leagueSlug}:${eventId}`;
+  const fmtGD = (v) => (v === null || v === undefined ? "—" : v > 0 ? `+${v}` : String(v));
 
   function statRows() {
     if (!summary) return [];
@@ -65,6 +76,173 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
       rows.push({ def, hv, av });
     }
     return rows;
+  }
+
+  function liveMinuteInfo(s) {
+    const raw = String(s.displayClock || s.statusDetail || "").trim();
+    if (/^HT|half/i.test(raw)) return { label: "HT", progress: 0.5, half: t("matches.ringHt") };
+    const plus = raw.match(/(\d+)\s*\+\s*(\d+)/);
+    const plain = raw.match(/(\d+)/);
+    let mins = null;
+    if (plus) mins = Number(plus[1]) + Number(plus[2]) * 0.5;
+    else if (plain) mins = Number(plain[1]);
+    const half = Number(s.period) === 1 ? t("matches.ring1h") : Number(s.period) >= 2 ? t("matches.ring2h") : "";
+    return {
+      label: mins !== null ? raw.replace(/\s+/g, "") || `${mins}'` : "LIVE",
+      progress: mins !== null ? Math.min(0.99, Math.max(0.04, mins / 95)) : 0.1,
+      half,
+    };
+  }
+
+  function liveRingHtml(s, size = 46) {
+    const info = liveMinuteInfo(s);
+    const r = 19, C = 2 * Math.PI * r;
+    const dash = (C * info.progress).toFixed(1);
+    const fontSize = info.label.length > 4 ? 8 : 10;
+    return `<span class="inline-flex flex-col items-center gap-0.5 shrink-0" title="${esc(info.half)} ${esc(info.label)}">
+      <svg width="${size}" height="${size}" viewBox="0 0 46 46" role="img" aria-label="${esc(info.label)} ${esc(info.half)}" class="pp-live-ring">
+        <circle cx="23" cy="23" r="${r}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="3.5"/>
+        <circle cx="23" cy="23" r="${r}" fill="none" stroke="#22C55E" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${dash} ${C.toFixed(1)}" transform="rotate(-90 23 23)"/>
+        <text x="23" y="26.5" text-anchor="middle" font-size="${fontSize}" font-weight="700" fill="#22C55E" style="font-family:'Chakra Petch',sans-serif">${esc(info.label)}</text>
+      </svg>
+      ${info.half ? `<span class="text-[9px] font-display font-semibold text-slate-500 leading-none">${esc(info.half)}</span>` : ""}
+    </span>`;
+  }
+
+  function matchInfoHtml() {
+    const s = summary;
+    const venue = [s.venue.name, s.venue.city, s.venue.country].filter(Boolean).join(", ");
+    const tournament = [leagueNameFor(s.leagueSlug), s.seasonName && s.seasonName !== leagueNameFor(s.leagueSlug) ? s.seasonName : ""].filter(Boolean).join(" · ");
+    const rows = [
+      { label: t("detail.tournament"), value: tournament || t("detail.notAvailable") },
+      { label: t("detail.round"), value: s.roundInfo || t("detail.notAvailable") },
+      { label: t("detail.venue"), value: venue || t("detail.notAvailable") },
+    ];
+    if (s.officials?.length) rows.push({ label: t("detail.referee"), value: s.officials.join(", ") });
+    rows.push({ label: t("detail.dateTime"), value: `${formatDateLabel(localYYYYMMDDOfISO(s.dateISO) || "")} · <span class="pp-ltr">${esc(formatLocalTime(s.dateISO))}</span> ${esc(t("common.local"))}` });
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(t("detail.matchInfo"))}">
+      <h2 class="font-display font-bold text-white tracking-wide">${esc(t("detail.matchInfo"))}</h2>
+      <dl class="mt-2">${rows.map((r) => `<div class="grid grid-cols-[118px_1fr] sm:grid-cols-[170px_1fr] gap-3 py-2 border-b border-white/[0.05] last:border-b-0 items-baseline">
+        <dt class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500">${esc(r.label)}</dt>
+        <dd class="text-sm text-slate-100 min-w-0 break-words">${r.label === t("detail.dateTime") ? r.value : esc(r.value)}</dd>
+      </div>`).join("")}</dl>
+    </section>`;
+  }
+
+  function miniStandingsHtml() {
+    const s = summary;
+    const fallback = (team) => ({ rank: null, team, stats: { P: null, GD: null, Pts: null } });
+    const entries = [
+      miniEntries?.home || fallback(s.home),
+      miniEntries?.away || fallback(s.away),
+    ].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+    const num = (v) => `<td class="py-2 px-1.5 text-right font-display ${v === null || v === undefined ? "text-slate-600" : "text-slate-200"}">${esc(v ?? "—")}</td>`;
+    const rows = entries.map((e) => `<tr class="border-b border-white/[0.05] last:border-b-0">
+      <td class="py-2 pl-2 pr-1 font-display font-bold text-[#E5B84B] w-9">${e.rank !== null && e.rank !== undefined ? esc(e.rank) : "—"}</td>
+      <td class="py-2 px-1.5"><span class="flex items-center gap-2 min-w-0">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain shrink-0">` : ""}<span class="truncate text-sm text-slate-100">${esc(e.team.shortName || e.team.name)}</span></span></td>
+      ${num(e.stats?.P)}
+      <td class="py-2 px-1.5 text-right font-display ${e.stats?.GD === null || e.stats?.GD === undefined ? "text-slate-600" : e.stats.GD > 0 ? "text-[#22C55E]" : e.stats.GD < 0 ? "text-[#EF4444]" : "text-slate-200"}">${esc(fmtGD(e.stats?.GD))}</td>
+      <td class="py-2 px-1.5 text-right font-display font-bold text-white">${esc(e.stats?.Pts ?? "—")}</td>
+    </tr>`).join("");
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(t("detail.miniStandings"))}">
+      <h2 class="font-display font-bold text-white tracking-wide mb-1">${esc(t("detail.miniStandings"))}</h2>
+      <div class="overflow-x-auto pp-scroll"><table class="w-full min-w-0 text-sm">
+        <thead><tr class="border-b border-white/[0.08] text-[11px] uppercase tracking-wider text-slate-500 font-display">
+          <th class="text-left py-2 pl-2 pr-1 font-medium">#</th><th class="text-left py-2 px-1.5 font-medium">${esc(t("standings.thTeam"))}</th>
+          <th class="text-right py-2 px-1.5 font-medium">${esc(t("standings.thPL"))}</th><th class="text-right py-2 px-1.5 font-medium">${esc(t("standings.thGD"))}</th><th class="text-right py-2 px-1.5 font-medium">${esc(t("standings.thPTS"))}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>`;
+  }
+
+  function paintMiniStandings() {
+    if (!mounted || !summary) return;
+    root.querySelectorAll("[data-mini-standings-slot]").forEach((el) => { el.innerHTML = miniStandingsHtml(); });
+  }
+
+  async function loadMiniStandings() {
+    const mySeq = ++miniSeq;
+    if (!summary) return;
+    try {
+      const data = await getStandings(leagueSlug, null, {});
+      if (!mounted || mySeq !== miniSeq || !summary) return;
+      const flat = (data.groups || []).flatMap((g) => g.entries || []);
+      const find = (teamId) => flat.find((e) => String(e.team?.id) === String(teamId)) || null;
+      miniEntries = { home: find(summary.home.id), away: find(summary.away.id) };
+    } catch {
+      if (!mounted || mySeq !== miniSeq) return;
+      miniEntries = { home: null, away: null };
+    }
+    paintMiniStandings();
+  }
+
+  function coachSlotHtml(side) {
+    const team = side === "home" ? summary.home : summary.away;
+    const coach = coaches?.[side];
+    if (coach?.name) return coachCardHtml(coach, team.name, { label: t("detail.coach") });
+    return `<div class="glass rounded-2xl p-4 flex items-center gap-4 pp-enter" aria-label="${esc(t("detail.coach"))} — ${esc(team.name)}">
+      ${team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-12 h-12 object-contain shrink-0">` : `<span class="w-12 h-12 grid place-items-center font-display font-bold text-slate-500 shrink-0">${esc(team.abbr || "?")}</span>`}
+      <div class="min-w-0">
+        <span class="inline-block text-[10px] font-display font-bold tracking-[0.16em] text-[#1A1200] bg-amber-300 rounded px-1.5 py-0.5">${esc(t("detail.coach"))}</span>
+        <p class="text-sm text-slate-400 mt-1.5 truncate">${esc(t("detail.coachNA"))}</p>
+        <p class="text-[11px] text-slate-500 truncate">${esc(team.name)}</p>
+      </div>
+    </div>`;
+  }
+
+  function paintCoaches() {
+    if (!mounted || !summary) return;
+    root.querySelectorAll("[data-coach-slot]").forEach((el) => {
+      el.innerHTML = coachSlotHtml(el.dataset.coachSlot);
+    });
+    initPlayerAvatars(root);
+  }
+
+  async function loadCoaches() {
+    const mySeq = ++coachSeq;
+    if (!summary) return;
+    const resolveSide = async (side) => {
+      const team = side === "home" ? summary.home : summary.away;
+      const lineup = side === "home" ? summary.homeLineup : summary.awayLineup;
+      let coach = null;
+      try { coach = await getCurrentCoach(team.name); } catch { coach = null; }
+      if (!coach?.name && lineup?.coachName) coach = { name: lineup.coachName };
+      return coach?.name ? coach : null;
+    };
+    const [home, away] = await Promise.all([resolveSide("home"), resolveSide("away")]);
+    if (!mounted || mySeq !== coachSeq) return;
+    coaches = { home, away };
+    paintCoaches();
+  }
+
+  function possessionRingHtml(team, pct, accent) {
+    const p = pct === null || pct === undefined || Number.isNaN(Number(pct)) ? 0 : Math.min(100, Math.max(0, Number(pct)));
+    const r = 24, C = 2 * Math.PI * r;
+    return `<span class="flex flex-col items-center gap-1 min-w-0">
+      <span class="relative inline-block w-14 h-14 shrink-0" role="img" aria-label="${esc(team.shortName || team.name)} ${esc(Math.round(p))}%">
+        <svg width="56" height="56" viewBox="0 0 56 56" class="block -rotate-90" aria-hidden="true">
+          <circle cx="28" cy="28" r="${r}" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="4"/>
+          <circle cx="28" cy="28" r="${r}" fill="none" stroke="${accent}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(C * p / 100).toFixed(1)} ${C.toFixed(1)}"/>
+        </svg>
+        <span class="absolute inset-0 grid place-items-center">${team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-9 h-9 object-contain">` : `<span class="font-display font-bold text-slate-400 text-sm">${esc(team.abbr || "?")}</span>`}</span>
+      </span>
+      <span class="text-[11px] font-display font-semibold truncate max-w-[90px]" style="color:${accent}">${esc(team.shortName || team.name)}</span>
+      <span class="pp-ltr text-[11px] font-display text-slate-400 leading-none">${esc(Math.round(p))}%</span>
+    </span>`;
+  }
+
+  function subInfoFor(p) {
+    if (!summary) return null;
+    const key = (s) => String(s || "").trim().toLowerCase();
+    const names = new Set([key(p.name), key(p.shortName)].filter(Boolean));
+    for (const e of summary.events || []) {
+      if (e.kind !== "sub") continue;
+      const inn = e.participants?.[0] || "", out = e.participants?.[1] || "";
+      if (names.has(key(inn))) return { type: "in", minute: e.minute || "", other: out || p.replacedName || "" };
+      if (names.has(key(out))) return { type: "out", minute: e.minute || "", other: inn || p.replacementName || "" };
+    }
+    return null;
   }
 
   function teamLinkHtml(team, side) {
@@ -98,6 +276,7 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         <a href="#matches" class="flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#E5B84B]/40 transition"><span aria-hidden="true">←</span> ${esc(t("detail.backHub"))}</a>
         <span class="text-[11px] font-display font-bold px-2 py-1 rounded-full border shrink-0" style="color:${s.accent};border-color:${s.accent}55">${esc(leagueNameFor(s.leagueSlug))}</span>
         ${statusChip}
+        ${s.status === "live" ? liveRingHtml(s) : ""}
         <span class="ml-auto flex items-center gap-2">
           <button type="button" data-star-detail aria-pressed="${starred}" aria-label="${starred ? "Unstar match" : "Star match"}" title="${starred ? "Starred — tap to remove" : "Star this match"}" class="w-9 h-9 grid place-items-center rounded-xl border border-white/12 text-lg leading-none transition hover:bg-white/[0.06] ${starred ? "pp-star-on" : "text-slate-500"}">★</button>
           <button type="button" data-refresh-detail class="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition" title="${esc(t("header.refresh"))}">
@@ -163,27 +342,51 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         <span class="font-display font-bold text-[#93A5BB]">${esc(fmtStat(av, def))}</span>
       </div>`;
     }).join("");
+    const possRow = rows.find((r) => r.def.key === "possessionPct");
+    const possHome = possRow ? (possRow.hv <= 1 ? possRow.hv * 100 : possRow.hv) : null;
+    const possAway = possRow ? (possRow.av <= 1 ? possRow.av * 100 : possRow.av) : null;
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Team statistics">
       <div class="flex items-center justify-between gap-3">
         <h2 class="font-display font-bold text-white tracking-wide">${esc(t("detail.stats"))}</h2>
         <span class="text-xs font-display"><span class="text-[#E5B84B] font-semibold">${esc(summary.home.shortName || summary.home.abbr)}</span><span class="text-slate-600 mx-1.5">${esc(t("common.vs"))}</span><span class="text-[#93A5BB] font-semibold">${esc(summary.away.shortName || summary.away.abbr)}</span></span>
       </div>
+      <div class="flex items-start justify-around gap-2 py-4 border-b border-white/[0.06]" aria-label="${esc(t("detail.possession"))}">
+        ${possessionRingHtml(summary.home, possHome, "#E5B84B")}
+        <span class="text-center pt-5 min-w-0">
+          <span class="block text-[10px] font-display uppercase tracking-[0.16em] text-slate-500">${esc(t("detail.possession"))}</span>
+          <span class="pp-ltr block font-display font-bold text-lg text-white mt-1">${possHome !== null && possAway !== null ? `${esc(Math.round(possHome))}% · ${esc(Math.round(possAway))}%` : "—"}</span>
+        </span>
+        ${possessionRingHtml(summary.away, possAway, "#93A5BB")}
+      </div>
       <div class="mt-3">${body}</div>
     </section>`;
   }
 
-  function lineupColumn(team, lineup, side) {
+  function lineupColumn(team, lineup, side, opts = {}) {
+    const includeStarters = opts.includeStarters !== false;
     const accent = side === "home" ? "#E5B84B" : "#93A5BB";
-    const playerRow = (p, isBench) => `
+    const playerRow = (p, isBench) => {
+      const sub = subInfoFor(p);
+      const subBadge = sub
+        ? (sub.type === "in"
+          ? `<span class="ml-auto shrink-0 flex items-center gap-1.5 min-w-0"><span class="text-[#22C55E] font-display font-bold text-sm leading-none" aria-label="Substitute on">↑${sub.minute ? `<span class="pp-ltr text-[10px]">${esc(sub.minute)}</span>` : ""}</span>${sub.other ? `<span class="text-[11px] text-slate-400 truncate max-w-[150px]">${esc(t("detail.subOutFor", { name: sub.other }))}</span>` : ""}</span>`
+          : `<span class="ml-auto shrink-0 flex items-center gap-1.5 min-w-0"><span class="text-[#EF4444] font-display font-bold text-sm leading-none" aria-label="Substitute off">↓${sub.minute ? `<span class="pp-ltr text-[10px]">${esc(sub.minute)}</span>` : ""}</span>${sub.other ? `<span class="text-[11px] text-slate-400 truncate max-w-[150px]">${esc(t("detail.subInFor", { name: sub.other }))}</span>` : ""}</span>`)
+        : (p.subbedOut
+          ? `<span class="ml-auto text-[9px] font-display font-bold text-[#EF4444] border border-[#EF4444]/40 rounded px-1 py-px shrink-0">${esc(t("detail.off"))}</span>`
+          : p.subbedIn && isBench
+            ? `<span class="ml-auto text-[9px] font-display font-bold text-[#22C55E] border border-[#22C55E]/40 rounded px-1 py-px shrink-0">${esc(t("detail.on"))}</span>`
+            : "");
+      return `
       <li>
-        <a href="#player/${esc(leagueSlug)}/${esc(team.id)}/${esc(p.id)}" class="flex items-center gap-2.5 py-1.5 px-1.5 -mx-1.5 rounded-lg border-b border-white/[0.04] last:border-b-0 cursor-pointer hover:bg-white/[0.05] transition ${isBench ? "opacity-75" : ""}" aria-label="${esc(p.name)} profile">
-          ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", badge: p.jersey !== "" && p.jersey != null ? p.jersey : null, teamName: team.name || "" })}
-          <span class="text-sm ${isBench ? "text-slate-300" : "text-white"} truncate">${esc(p.name)}</span>
-          ${p.subbedOut ? `<span class="ml-auto text-[9px] font-display font-bold text-[#EF4444] border border-[#EF4444]/40 rounded px-1 py-px shrink-0">${esc(t("detail.off"))}</span>` : ""}
-          ${p.subbedIn && isBench ? `<span class="ml-auto text-[9px] font-display font-bold text-[#22C55E] border border-[#22C55E]/40 rounded px-1 py-px shrink-0">${esc(t("detail.on"))}</span>` : ""}
-          ${p.posAbbr || p.position ? `<span class="${(p.subbedOut || (p.subbedIn && isBench)) ? "" : "ml-auto"} text-[10px] font-display text-slate-500 shrink-0">${esc(p.posAbbr || p.position)}</span>` : ""}
+        <a href="#player/${esc(leagueSlug)}/${esc(team.id)}/${esc(p.id)}" class="flex items-center gap-2.5 py-1.5 px-1.5 -mx-1.5 rounded-lg border-b border-white/[0.04] last:border-b-0 cursor-pointer hover:bg-white/[0.05] transition ${isBench ? "opacity-90" : ""}" aria-label="${esc(p.name)} profile">
+          ${playerAvatarHtml(p, { sizeClass: "w-9 h-9", textClass: "text-[11px]", teamName: team.name || "" })}
+          ${p.jersey !== "" && p.jersey != null ? `<span class="text-[11px] font-display text-slate-500 shrink-0">#${esc(p.jersey)}</span>` : ""}
+          <span class="text-sm ${isBench ? "text-slate-200" : "text-white"} truncate min-w-0">${esc(p.name)}${p.captain ? " (c)" : ""}</span>
+          ${subBadge}
+          ${!subBadge && (p.posAbbr || p.position) ? `<span class="ml-auto text-[10px] font-display text-slate-500 shrink-0">${esc(p.posAbbr || p.position)}</span>` : ""}
         </a>
       </li>`;
+    };
     const starters = lineup?.starters || [];
     const bench = lineup?.bench || [];
     return `<div class="min-w-0">
@@ -192,19 +395,48 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         <h3 class="font-display font-bold text-white truncate">${esc(team.name)}</h3>
         ${lineup?.formation ? `<span class="ml-auto text-[11px] font-display font-bold rounded px-1.5 py-0.5 shrink-0" style="color:${accent};border:1px solid ${accent}55">${esc(lineup.formation)}</span>` : ""}
       </div>
-      ${starters.length ? `<p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500 mt-3 mb-1">${esc(t("detail.startingXI"))}</p><ol class="list-none">${starters.map((p) => playerRow(p, false)).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">${esc(t("detail.startingNotPublished"))}</p>`}
-      ${bench.length ? `<p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500 mt-3 mb-1">${esc(t("detail.substitutes"))}</p><ol class="list-none">${bench.map((p) => playerRow(p, true)).join("")}</ol>` : ""}
+      ${includeStarters ? (starters.length ? `<p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500 mt-3 mb-1">${esc(t("detail.startingXI"))}</p><ol class="list-none">${starters.map((p) => playerRow(p, false)).join("")}</ol>` : `<p class="text-sm text-slate-500 py-3">${esc(t("detail.startingNotPublished"))}</p>`) : ""}
+      ${bench.length ? `<p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500 mt-3 mb-1">${esc(t("detail.substitutes"))}</p><ol class="list-none">${bench.map((p) => playerRow(p, true)).join("")}</ol>` : (includeStarters ? "" : `<p class="text-sm text-slate-500 py-3">${esc(t("detail.substitutes"))}: ${esc(t("detail.notAvailable"))}</p>`)}
+    </div>`;
+  }
+
+  function lineupSwitcherHtml() {
+    const btn = (side) => {
+      const team = side === "home" ? summary.home : summary.away;
+      const active = lineupTeamSide === side;
+      return `<button type="button" data-lineup-team="${side}" aria-pressed="${active}" class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium border transition min-w-0 ${active ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/10 text-slate-300 hover:border-white/35 hover:text-white"}">
+        ${team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain shrink-0">` : ""}
+        <span class="truncate">${esc(team.shortName || team.abbr || team.name)}</span>
+      </button>`;
+    };
+    return `<div class="md:hidden flex justify-center mb-4" role="group" aria-label="${esc(t("detail.lineups"))}">
+      <div class="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.03] p-1 max-w-full">${btn("home")}${btn("away")}</div>
     </div>`;
   }
 
   function lineupsHtml() {
     const hasAny = summary.homeLineup.starters.length || summary.awayLineup.starters.length;
     if (!hasAny) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">${esc(t("detail.lineups"))}</h2><p class="text-sm text-slate-400 mt-2">${esc(t("detail.lineupsEmpty"))}</p></section>`;
+      return `<section class="glass rounded-2xl p-5 pp-enter"><h2 class="font-display font-bold text-white tracking-wide">${esc(t("detail.lineups"))}</h2><p class="text-sm text-slate-400 mt-2">${esc(t("detail.lineupsEmpty"))}</p><div class="${isCompactPreview ? "grid gap-4 mt-4" : "grid md:grid-cols-2 gap-4 mt-4"}"><div data-coach-slot="home">${coachSlotHtml("home")}</div><div data-coach-slot="away">${coachSlotHtml("away")}</div></div></section>`;
     }
+    const mobilePanel = (side) => {
+      const team = side === "home" ? summary.home : summary.away;
+      const lineup = side === "home" ? summary.homeLineup : summary.awayLineup;
+      return `<div class="md:hidden ${lineupTeamSide === side ? "" : "hidden"}" data-lineup-panel="${side}">
+        <div data-coach-slot="${side}">${coachSlotHtml(side)}</div>
+        <div class="mt-4">${lineupColumn(team, lineup, side, { includeStarters: false })}</div>
+      </div>`;
+    };
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Official lineups">
       <h2 class="font-display font-bold text-white tracking-wide mb-4">${esc(t("detail.lineups"))}</h2>
-      <div class="grid md:grid-cols-2 gap-6 md:gap-8">${lineupColumn(summary.home, summary.homeLineup, "home")}${lineupColumn(summary.away, summary.awayLineup, "away")}</div>
+      ${lineupSwitcherHtml()}
+      <div class="${isCompactPreview ? "grid gap-4 mb-5" : "hidden md:grid md:grid-cols-2 gap-4 mb-5"}">
+        <div data-coach-slot="home">${coachSlotHtml("home")}</div>
+        <div data-coach-slot="away">${coachSlotHtml("away")}</div>
+      </div>
+      ${mobilePanel("home")}
+      ${mobilePanel("away")}
+      <div class="${isCompactPreview ? "grid gap-6" : "hidden md:grid md:grid-cols-2 gap-6 md:gap-8"}">${lineupColumn(summary.home, summary.homeLineup, "home")}${lineupColumn(summary.away, summary.awayLineup, "away")}</div>
     </section>`;
   }
 
@@ -327,6 +559,8 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
     if (!activeTab) activeTab = defaultTabFor(summary);
     root.innerHTML = `<div class="space-y-3.5">
       ${headerHtml()}
+      ${matchInfoHtml()}
+      <div data-mini-standings-slot>${miniStandingsHtml()}</div>
       ${tabsHtml()}
       ${panelHtml()}
     </div>`;
@@ -347,6 +581,8 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
         awayName: summary.away.shortName || summary.away.name,
         homeFormation: summary.homeLineup.formation,
         awayFormation: summary.awayLineup.formation,
+        orientation: opts.orientation || (isCompactPreview ? "vertical" : undefined),
+        compact: isCompactPreview,
       });
     }
     initPlayerAvatars(root);
@@ -378,6 +614,8 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
       };
       registerLoadedMatches([registryMatch]);
       window.dispatchEvent(new CustomEvent("pp:matches-updated", { detail: { matches: [registryMatch], source: "detail" } }));
+      loadCoaches();
+      loadMiniStandings();
     } catch {
       if (!mounted || mySeq !== seq) return;
       error = true;
@@ -404,6 +642,27 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
   window.addEventListener("pp:starred-changed", onStarredChanged);
 
   root.addEventListener("click", (e) => {
+    const lineupBtn = e.target.closest("[data-lineup-team]");
+    if (lineupBtn) {
+      const side = lineupBtn.dataset.lineupTeam;
+      if (side === "home" || side === "away") {
+        lineupTeamSide = side;
+        root.querySelectorAll("[data-lineup-team]").forEach((b) => {
+          const on = b.dataset.lineupTeam === side;
+          b.setAttribute("aria-pressed", String(on));
+          b.classList.toggle("bg-[#E5B84B]", on);
+          b.classList.toggle("border-[#E5B84B]", on);
+          b.classList.toggle("text-[#14161C]", on);
+          b.classList.toggle("font-semibold", on);
+          b.classList.toggle("border-white/10", !on);
+          b.classList.toggle("text-slate-300", !on);
+        });
+        root.querySelectorAll("[data-lineup-panel]").forEach((p) => {
+          p.classList.toggle("hidden", p.dataset.lineupPanel !== side);
+        });
+      }
+      return;
+    }
     const tabBtn = e.target.closest("[data-detail-tab]");
     if (tabBtn) {
       const key = tabBtn.dataset.detailTab;
@@ -426,6 +685,8 @@ export function mountMatchDetail(root, leagueSlug, eventId) {
     mounted = false;
     abort.abort();
     seq += 1;
+    coachSeq += 1;
+    miniSeq += 1;
     if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
     if (pitchCtl) { pitchCtl.destroy(); pitchCtl = null; }
     window.removeEventListener("pp:refresh", onRefresh);

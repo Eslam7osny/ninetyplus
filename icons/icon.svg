@@ -1,22 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>90+ — NinetyPlus</title>
-  <defs>
-    <linearGradient id="npIconBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#16181F"/>
-      <stop offset="1" stop-color="#0D0E12"/>
-    </linearGradient>
-  </defs>
-  <!-- Deep matte obsidian squircle with a comfortable mask-safe outer margin -->
-  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#npIconBg)"/>
-  <!-- Thin inset championship-gold inner border -->
-  <rect x="11" y="11" width="42" height="42" rx="10" fill="none" stroke="#E5B84B" stroke-width="1.5" opacity="0.85"/>
-  <!-- Athletic chamfered "90" in white + bold gold "+" on the same center line -->
-  <g fill="none" stroke="#F8F9FA" stroke-width="4.2" stroke-linejoin="miter" stroke-linecap="square">
-    <path d="M17 22h6.2l2 2v6.6c0 3.2-2.1 5.3-4.8 5.5-2.4.2-4.4-1.9-4.4-5.1V22Z"/>
-    <path d="M25.2 24v13.2c0 3.9-2.3 6.5-5.3 5.8"/>
-    <path d="M32.8 22h4.4l2.5 2.5v16l-2.5 2.5h-4.4l-2.5-2.5v-16Z"/>
+  <!-- Full-bleed matte obsidian rounded square: fills the entire viewBox
+       edge-to-edge (zero outer transparent margin). -->
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0D0E12"/>
+  <!-- Subtle inset championship-gold border -->
+  <rect x="3" y="3" width="58" height="58" rx="11" fill="none" stroke="#E5B84B" stroke-width="1.8" opacity="0.9"/>
+  <!-- Natural, unstretched athletic chamfered digits: each ~16w x 28h in pure
+       white (stroke 4.6), with a bold chunky gold "+" (13x13, 4.5 thick)
+       centred beside "90" on the same horizontal axis (centre y=32). -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="4.6" stroke-linejoin="miter" stroke-linecap="square">
+    <path d="M9.2 20.2h8.4l3.2 3.2v5.2c0 3.8-2.3 6.2-5.6 6.4-3.1.2-5.6-2.3-5.6-5.8V20.2Z"/>
+    <path d="M20.8 23.4v13.4c0 4.6-2.7 7.4-6.3 6.6"/>
+    <path d="M30.4 20.2h5.2l3.2 3.2v17.2l-3.2 3.2h-5.2l-3.2-3.2V23.4Z"/>
   </g>
-  <g fill="#E5B84B">
-    <path d="M45.25 28.4h3.3v2.45H51v3.3h-2.45v2.45h-3.3v-2.45H42.8v-3.3h2.45Z"/>
-  </g>
+  <path d="M48.25 25.5h4.5v4.25h4.25v4.5h-4.25v4.25h-4.5v-4.25h-4.25v-4.5h4.25Z" fill="#E5B84B"/>
 </svg>

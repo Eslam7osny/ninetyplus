@@ -230,6 +230,14 @@ select { max-width: 100%; min-width: 0; }
   #pp-page-title { min-width: 0; flex-shrink: 1; }
 }
 
+/* Desktop split-pane (Matches master-detail, >=1024px): list left, preview right */
+@media (min-width: 1024px) {
+  #pp-split-layout.pp-split-active { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); }
+}
+/* Shot-map markers on the pitch: pointer affordance (hover/tap tooltip) */
+.pp-shot-marker { cursor: pointer; }
+.pp-shot-marker:hover circle:first-of-type { stroke-width: 3.5; }
+
 /* ---- Native-like mobile shell (<768px): bottom nav + settings sheet ---- */
 .pp-bottom-nav { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .pp-bottom-tab { -webkit-tap-highlight-color: transparent; }

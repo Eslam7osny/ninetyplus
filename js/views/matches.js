@@ -7,6 +7,7 @@ import {
   setFavoriteClub, setSelectedDate, toggleStar, tryManualRefresh,
 } from "../store.js";
 import { getLang, leagueNameFor, t } from "../i18n.js";
+import { mountMatchDetail } from "./matchDetail.js";
 
 const FILTER_LABEL_KEYS = { All: "matches.all", LIVE: "matches.live", Upcoming: "matches.upcoming", Finished: "matches.finished", "My Favorites": "matches.favourites" };
 
@@ -27,6 +28,10 @@ export function mountMatches(root) {
   let loadSeq = 0; // stale-load guard: rapid date changes can never overwrite newer results
   const nearestLeagues = new Set(); // leagues where the user explicitly opted into "Show Nearest Matchday"
   const expanded = new Set(LEAGUES.map((l) => l.slug));
+  // Desktop split-pane preview (>=1024px): selected match shown beside the list.
+  let selectedPreview = null; // { leagueSlug, id, key } | null
+  let previewCleanup = null;
+  let previewMountedKey = null;
 
   const todayStr = () => toYYYYMMDD(new Date());
   const allMatches = () => groups.flatMap((g) => g.data?.matches || []);
@@ -127,7 +132,7 @@ export function mountMatches(root) {
     const isFav = fav && String(team.id) === String(fav.id);
     const logo = team.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 sm:w-8 sm:h-8 object-contain shrink-0">` : "";
     const name = `<span class="truncate ${isFav ? "text-white font-bold" : "text-slate-200 font-medium"}"><span class="sm:hidden">${esc(team.abbr || team.shortName)}</span><span class="hidden sm:inline">${esc(team.shortName)}</span></span>`;
-    const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="hidden md:inline shrink-0 opacity-60 hover:opacity-100 hover:text-[#E5B84B] text-slate-500 transition text-sm leading-none">◎</button>` : "";
+    const pinBtn = team.id ? `<button type="button" data-pin-team="${esc(team.id)}" data-pin-league="${esc(m.leagueSlug)}" data-pin-name="${esc(team.name)}" data-pin-logo="${esc(team.logo)}" data-pin-abbr="${esc(team.abbr)}" data-pin-league-name="${esc(m.leagueName)}" title="Pin as My Club" aria-label="Pin ${esc(team.name)} as My Club" class="${selectedPreview ? "hidden" : "hidden md:inline"} shrink-0 opacity-60 hover:opacity-100 hover:text-[#E5B84B] text-slate-500 transition text-sm leading-none">◎</button>` : "";
     const clubLink = team.id
       ? `<a href="#club/${esc(m.leagueSlug)}/${esc(team.id)}" class="flex items-center gap-2 min-w-0 ${side === "home" ? "justify-end text-right" : ""}" title="Open ${esc(team.name)} Club Hub">${side === "home" ? `${name}${logo}` : `${logo}${name}`}</a>`
       : (side === "home" ? `${name}${logo}` : `${logo}${name}`);
@@ -135,12 +140,43 @@ export function mountMatches(root) {
     return `<div class="flex items-center gap-2 min-w-0">${clubLink}${pinBtn}</div>`;
   }
 
+  function liveRingInfo(m) {
+    const raw = String(m.displayClock || m.statusDetail || "").trim();
+    if (/^HT|half/i.test(raw)) return { label: "HT", progress: 0.5, half: t("matches.ringHt") };
+    const plus = raw.match(/(\d+)\s*\+\s*(\d+)/);
+    const plain = raw.match(/(\d+)/);
+    const mins = plus ? Number(plus[1]) + Number(plus[2]) * 0.5 : plain ? Number(plain[1]) : null;
+    const half = Number(m.period) === 1 ? t("matches.ring1h")
+      : Number(m.period) >= 2 ? t("matches.ring2h")
+      : mins !== null ? (mins <= 45 ? t("matches.ring1h") : t("matches.ring2h")) : "";
+    return {
+      label: mins !== null ? (raw.includes("'") ? raw.replace(/\s+/g, "") : `${Math.floor(mins)}'`) : "LIVE",
+      progress: mins !== null ? Math.min(0.99, Math.max(0.04, mins / 95)) : 0.1,
+      half,
+    };
+  }
+
+  function liveRingHtml(m) {
+    const info = liveRingInfo(m);
+    const r = 18, C = 2 * Math.PI * r;
+    const fontSize = info.label.length > 4 ? 8 : 10;
+    return `<span class="flex flex-col items-center gap-0.5 w-full" title="${esc(info.half)} ${esc(info.label)}">
+      <svg width="44" height="44" viewBox="0 0 44 44" role="img" aria-label="${esc(info.label)} ${esc(info.half)}" class="pp-live-ring shrink-0">
+        <circle cx="22" cy="22" r="${r}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="3.5"/>
+        <circle cx="22" cy="22" r="${r}" fill="none" stroke="#22C55E" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${(C * info.progress).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 22 22)"/>
+        <text x="22" y="25.5" text-anchor="middle" font-size="${fontSize}" font-weight="700" fill="#22C55E" style="font-family:'Chakra Petch',sans-serif">${esc(info.label)}</text>
+      </svg>
+      <span class="text-[9px] font-display font-semibold text-slate-500 leading-none">${esc(info.half || t("matches.live"))}</span>
+    </span>`;
+  }
+
   function matchRow(m, isNearest = false) {
     const starred = isStarred(m.key);
+    const isPreviewSelected = selectedPreview?.key === m.key;
     let timeHtml;
-    if (m.status === "live") timeHtml = `<span class="flex items-center gap-1.5 text-[#EF4444] font-display font-bold text-sm"><span class="live-dot w-1.5 h-1.5 rounded-full shrink-0"></span><span class="pp-ltr">${esc(m.displayClock || "LIVE")}</span></span><span class="block text-[10px] text-slate-500 mt-0.5">${esc(t("matches.live"))}</span>`;
-    else if (m.status === "finished") timeHtml = `<span class="font-display font-semibold text-slate-300 text-sm">${esc(m.statusDetail)}</span><span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatLocalTime(m.dateISO))}</span>`;
-    else timeHtml = `<span class="font-display font-semibold text-white text-sm">${esc(formatLocalTime(m.dateISO))}</span>${isNearest ? "" : `<span class="hidden sm:block text-[11px] text-slate-500 mt-0.5">${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || selectedDate))}</span>`}`;
+    if (m.status === "live") timeHtml = liveRingHtml(m);
+    else if (m.status === "finished") timeHtml = `<span class="font-display font-semibold text-slate-300 text-sm whitespace-nowrap">${esc(m.statusDetail)}</span><span class="${selectedPreview ? "hidden" : "hidden sm:block"} text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">${esc(formatLocalTime(m.dateISO))}</span>`;
+    else timeHtml = `<span class="font-display font-semibold text-white text-sm whitespace-nowrap">${esc(formatLocalTime(m.dateISO))}</span>${isNearest ? "" : `<span class="${selectedPreview ? "hidden" : "hidden sm:block"} text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">${esc(formatDateLabel(localYYYYMMDDOfISO(m.dateISO) || selectedDate))}</span>`}`;
     const score = /cancel|postpon/i.test(m.statusDetail || "")
       ? `<span class="font-display text-slate-600 text-sm font-bold">—</span>`
       : m.status === "upcoming"
@@ -148,14 +184,14 @@ export function mountMatches(root) {
       : `<span class="font-display font-bold text-lg sm:text-xl ${m.status === "live" ? "text-[#EF4444]" : "text-white"}">${m.home.score ?? 0}<span class="text-slate-600 mx-1">–</span>${m.away.score ?? 0}</span>`;
     const actualDate = localYYYYMMDDOfISO(m.dateISO) || "";
     const actualBadge = isNearest ? `<span class="mt-1 inline-block text-[9px] font-display font-bold text-amber-300 border border-amber-300/40 rounded px-1 py-px whitespace-nowrap" title="Actual match date (nearest matchday)">${esc(formatDateLabel(actualDate))}</span>` : "";
-    return `<article id="match-${esc(m.key.replaceAll(":", "-"))}" data-match-key="${esc(m.key)}" data-match-league="${esc(m.leagueSlug)}" data-match-id="${esc(m.id)}" data-actual-date="${esc(actualDate)}" data-is-nearest="${isNearest}" tabindex="0" role="button" aria-label="${esc(m.home.name)} versus ${esc(m.away.name)}${isNearest ? ` on ${esc(formatDateLabel(actualDate))}` : ""}" class="pp-match-row cursor-pointer flex items-center gap-1.5 sm:gap-3 px-3 sm:px-4 py-3 border-b border-white/[0.05] last:border-b-0">
-      <div class="w-[52px] sm:w-[84px] shrink-0">${timeHtml}${actualBadge}</div>
+    return `<article id="match-${esc(m.key.replaceAll(":", "-"))}" data-match-key="${esc(m.key)}" data-match-league="${esc(m.leagueSlug)}" data-match-id="${esc(m.id)}" data-actual-date="${esc(actualDate)}" data-is-nearest="${isNearest}" tabindex="0" role="button" aria-current="${isPreviewSelected}" aria-label="${esc(m.home.name)} versus ${esc(m.away.name)}${isNearest ? ` on ${esc(formatDateLabel(actualDate))}` : ""}" class="pp-match-row cursor-pointer flex items-center gap-1.5 sm:gap-3 px-3 sm:px-4 py-3 border-b border-white/[0.05] last:border-b-0 ${isPreviewSelected ? "bg-[rgba(229,184,75,0.08)]" : ""}">
+      <div class="${selectedPreview ? "w-[52px]" : "w-[52px] sm:w-[84px]"} shrink-0">${timeHtml}${actualBadge}</div>
       <div class="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-3 min-w-0">
         ${teamCell(m, "home")}
-        <div class="min-w-[42px] sm:min-w-[64px] text-center pp-ltr">${score}</div>
+        <div class="${selectedPreview ? "min-w-[42px]" : "min-w-[42px] sm:min-w-[64px]"} text-center pp-ltr">${score}</div>
         ${teamCell(m, "away")}
       </div>
-      <span class="hidden xl:block w-44 shrink-0 text-right text-[11px] text-slate-500 truncate" title="${esc(m.venue)}">${esc(m.venue)}</span>
+      <span class="${selectedPreview ? "hidden" : "hidden xl:block w-44"} shrink-0 text-right text-[11px] text-slate-500 truncate" title="${esc(m.venue)}">${esc(m.venue)}</span>
       <button type="button" data-star="${esc(m.key)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} match ${esc(m.home.shortName)} versus ${esc(m.away.shortName)}" title="${starred ? "Starred — tap to remove" : "Star this match"}" class="shrink-0 w-9 h-9 grid place-items-center rounded-lg text-lg leading-none transition hover:bg-white/[0.06] ${starred ? "pp-star-on" : "text-slate-600 hover:text-amber-300"}">★</button>
     </article>`;
   }
@@ -227,14 +263,74 @@ export function mountMatches(root) {
     return `<div class="space-y-3.5 mt-4">${blocks}</div>`;
   }
 
+  function destroyPreview() {
+    if (previewCleanup) { try { previewCleanup(); } catch { /* noop */ } previewCleanup = null; }
+    previewMountedKey = null;
+  }
+
+  function syncSplitPane() {
+    const layout = root.querySelector("#pp-split-layout");
+    const pane = root.querySelector("#pp-split-pane");
+    if (!layout || !pane) return;
+    if (!selectedPreview) {
+      destroyPreview();
+      layout.classList.remove("pp-split-active");
+      pane.className = "hidden";
+      pane.innerHTML = "";
+      return;
+    }
+    layout.classList.add("pp-split-active");
+    pane.className = "hidden lg:block lg:sticky lg:top-20 mt-4 min-w-0";
+    const key = selectedPreview.key;
+    if (previewMountedKey !== key || !pane.querySelector("#pp-split-detail")) {
+      destroyPreview();
+      pane.innerHTML = `
+        <div class="flex items-center gap-2 mb-3">
+          <span class="font-display font-bold text-white tracking-wide text-sm">${esc(t("matches.preview"))}</span>
+          <a href="#match/${esc(selectedPreview.leagueSlug)}/${esc(selectedPreview.id)}" data-expand-preview class="ml-auto flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#14161C] bg-gradient-to-r from-[#E5B84B] to-[#F0C965] hover:brightness-110 transition shrink-0" title="${esc(t("matches.expand"))}"><span aria-hidden="true">⤢</span><span class="hidden xl:inline">${esc(t("matches.expand"))}</span></a>
+          <button type="button" data-close-preview aria-label="${esc(t("matches.closePreview"))}" title="${esc(t("matches.closePreview"))}" class="w-8 h-8 grid place-items-center rounded-xl border border-white/12 text-slate-300 hover:border-white/35 hover:text-white transition shrink-0">✕</button>
+        </div>
+        <div id="pp-split-detail" class="min-w-0"></div>`;
+      const detailRoot = pane.querySelector("#pp-split-detail");
+      previewMountedKey = key;
+      // Narrow side pane: force the vertical pitch + stacked coach cards so
+      // avatars/names stay large and legible (full-page route stays landscape).
+      previewCleanup = mountMatchDetail(detailRoot, selectedPreview.leagueSlug, selectedPreview.id, { compact: true, orientation: "vertical" }) || null;
+    }
+  }
+
+  function activateMatchRow(row) {
+    if (!row) return;
+    const wide = window.matchMedia("(min-width: 1024px)").matches;
+    if (wide) {
+      const key = row.dataset.matchKey;
+      if (selectedPreview?.key !== key) {
+        selectedPreview = { leagueSlug: row.dataset.matchLeague, id: row.dataset.matchId, key };
+      }
+      render();
+    } else {
+      location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`;
+    }
+  }
+
   function render() {
     if (!mounted) return;
     const y = window.scrollY;
-    root.innerHTML = `
+    if (!root.querySelector("#pp-matches-toolbar")) {
+      root.innerHTML = `
       <div class="space-y-0">
-        ${toolbarHtml()}
-        <div id="pp-groups">${groupsHtml()}</div>
+        <div id="pp-matches-toolbar"></div>
+        <div id="pp-split-layout" class="grid gap-4 items-start">
+          <div id="pp-groups" class="min-w-0"></div>
+          <aside id="pp-split-pane" aria-label="${esc(t("matches.preview"))}"></aside>
+        </div>
       </div>`;
+    }
+    const toolbarEl = root.querySelector("#pp-matches-toolbar");
+    const groupsEl = root.querySelector("#pp-groups");
+    if (toolbarEl) toolbarEl.innerHTML = toolbarHtml();
+    if (groupsEl) groupsEl.innerHTML = groupsHtml();
+    syncSplitPane();
     if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
     applyPendingJump();
   }
@@ -343,6 +439,7 @@ export function mountMatches(root) {
 
   function setDate(ds, bypass = false) {
     if (!parseYYYYMMDD(ds)) return;
+    selectedPreview = null;
     selectedDate = ds;
     nearestLeagues.clear(); // nearest opt-in applies to one selected date only
     setSelectedDate(ds);
@@ -419,12 +516,13 @@ export function mountMatches(root) {
     }
     const collapse = e.target.closest("[data-collapse]");
     if (collapse) { const s = collapse.dataset.collapse; expanded.has(s) ? expanded.delete(s) : expanded.add(s); render(); return; }
+    if (e.target.closest("[data-close-preview]")) { selectedPreview = null; render(); return; }
     const row = e.target.closest("[data-match-key]");
-    if (row) location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`;
+    if (row) activateMatchRow(row);
   }, { signal: abort.signal });
   root.addEventListener("keydown", (e) => {
     const row = e.target.closest?.("[data-match-key]");
-    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); location.hash = `#match/${row.dataset.matchLeague}/${row.dataset.matchId}`; }
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); activateMatchRow(row); }
   }, { signal: abort.signal });
   root.addEventListener("change", (e) => {
     if (e.target.id === "pp-cal" && e.target.value) setDate(e.target.value.replaceAll("-", ""));
@@ -436,6 +534,7 @@ export function mountMatches(root) {
   return function unmount() {
     mounted = false;
     abort.abort();
+    destroyPreview();
     stopPulse();
     window.removeEventListener("pp:refresh", onRefresh);
     window.removeEventListener("pp:starred-changed", onStarred);
