@@ -44,7 +44,7 @@ export function renderHeader(root) {
       <button type="button" data-act="open-drawer" aria-label="Open menu" class="hidden md:grid lg:hidden shrink-0 w-9 h-9 lg:w-10 lg:h-10 place-items-center rounded-xl border border-white/10 text-slate-200 hover:bg-white/5">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <span class="flex md:hidden items-center gap-2 min-w-0 shrink-0" aria-hidden="true">${brandMarkSvg("npHdr", 30)}<span class="font-display font-bold text-lg tracking-wide text-white leading-none">90<span class="text-[#E5B84B]">+</span></span></span>
+      <span class="flex md:hidden items-center min-w-0 shrink-0" aria-hidden="true">${brandMarkSvg("npHdr", 30)}</span>
       <h1 id="pp-page-title" class="hidden md:block font-display font-bold text-base lg:text-lg tracking-wide text-white truncate min-w-0 shrink">${esc(t("header.page.matches"))}</h1>
       <span id="pp-live-chip" class="hidden max-md:hidden items-center gap-1.5 text-[11px] font-display font-semibold text-[#EF4444] border border-[#EF4444]/40 rounded-full px-2 py-0.5 shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>LIVE</span>
 

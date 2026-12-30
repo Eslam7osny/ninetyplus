@@ -705,6 +705,7 @@ export async function getTeamRoster(leagueSlug, teamId, bypassCacheOrOpts = {}) 
       age: statNum({ value: a?.age }) ?? null,
       dob: a?.dateOfBirth || "",
       nationality: a?.citizenshipCountry?.abbreviation || a?.flag?.alt || "",
+      foot: a?.foot || a?.preferredFoot || a?.shoots || "",
       flag: safeHttpsUrl(a?.flag?.href || ""),
       headshot: getPlayerHeadshotUrl(a),
       stats,

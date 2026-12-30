@@ -5,30 +5,42 @@ import { getFavoriteClub, getSelectedLeague, setSelectedLeague } from "../store.
 import { leagueNameFor, leagueShortFor, t } from "../i18n.js";
 import { initPlayerAvatars, playerAvatarHtml, teardownPlayerAvatars } from "../components/playerAvatar.js";
 
-function zoneFor(entry, leagueSlug, total) {
-  if (entry.note) return { color: entry.note.color || "#64748B", label: entry.note.description || "" };
-  const r = entry.rank;
+// Vivid, distinct zone palette (overrides ESPN's faded/identical hexes):
+// CL/Top-4 green #22C55E, Europa blue #3B82F6, Conference/Playoffs amber
+// #F59E0B, Relegation red #EF4444, Relegation Playoff purple #A855F7.
+const ZONE_COLORS = {
+  cl: "#22C55E", uel: "#3B82F6", uecl: "#F59E0B", playoff: "#F59E0B",
+  rel: "#EF4444", relplayoff: "#A855F7", elim: "#EF4444", none: "rgba(255,255,255,0.12)",
+};
+const ZONE_LABELS = {
+  cl: "zone.championsLeague", uel: "zone.europaLeague", uecl: "zone.conference",
+  playoff: "zone.playoffs", rel: "zone.relegation", relplayoff: "zone.relegationPlayoff",
+  elim: "zone.eliminated", none: "",
+};
+function zoneKindFor(rank, leagueSlug, total) {
   if (leagueSlug === "uefa.champions") {
-    if (r <= 8) return { color: "#5FBF77", label: "standings.r16" };
-    if (r <= 24) return { color: "#A8C3B2", label: "zone.playoffs" };
-    return { color: "#F87171", label: "zone.eliminated" };
+    if (rank <= 8) return "cl";
+    if (rank <= 24) return "playoff";
+    return "elim";
   }
-  const CL = { color: "#5FBF77", label: "zone.championsLeague" };
-  const UEL = { color: "#A8C3B2", label: "zone.europaLeague" };
-  const UECL = { color: "#8FB3CC", label: "zone.conference" };
-  const REL = { color: "#F87171", label: "zone.relegation" };
-  if (r <= 4) return CL;
+  if (rank <= 4) return "cl";
   if (leagueSlug === "ger.1") {
-    if (r === 5) return UEL;
-    if (r === 6) return UECL;
-    if (r === total - 1) return { color: "#E8A04C", label: "zone.relegationPlayoff" };
-    if (r >= total) return REL;
-    return { color: "rgba(255,255,255,0.12)", label: "" };
+    if (rank === 5) return "uel";
+    if (rank === 6) return "uecl";
+    if (rank === total - 1) return "relplayoff";
+    if (rank >= total) return "rel";
+    return "none";
   }
-  if (r === 5) return UEL;
-  if ((leagueSlug === "esp.1" || leagueSlug === "ita.1") && r === 6) return UECL;
-  if (r > total - 3) return REL;
-  return { color: "rgba(255,255,255,0.12)", label: "" };
+  if (rank === 5) return "uel";
+  if ((leagueSlug === "esp.1" || leagueSlug === "ita.1") && rank === 6) return "uecl";
+  if (rank > total - 3) return "rel";
+  return "none";
+}
+function zoneFor(entry, leagueSlug, total) {
+  const kind = zoneKindFor(entry.rank, leagueSlug, total);
+  // Color always comes from the vivid palette; an ESPN note only supplies
+  // the legend label (its faded hex is deliberately ignored).
+  return { color: ZONE_COLORS[kind], label: entry.note?.description || ZONE_LABELS[kind] || "" };
 }
 
 const fmtGD = (v) => (v === null || v === undefined ? "—" : v > 0 ? `+${v}` : String(v));
@@ -161,7 +173,7 @@ export function mountStandings(root) {
       const fav = getFavoriteClub();
       const isFav = fav && String(fav.id) === String(e.team.id);
       return `<tr class="border-b border-white/[0.05] last:border-b-0 ${isFav ? "bg-[rgba(229,184,75,0.10)]" : ""}">
-        <td class="py-2 pl-2 pr-1 w-11"><span class="inline-block w-1.5 h-4 rounded-full align-middle mr-1.5" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
+        <td class="py-2 pl-2 pr-1 w-11"><span class="inline-block w-1.5 h-6 rounded-full align-middle mr-1.5" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
         <td class="py-2 px-1.5 min-w-0">${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain shrink-0">` : ""}<span class="truncate text-sm ${isFav ? "text-[#E5B84B] font-bold" : "text-slate-100 group-hover:text-[#E5B84B]"} transition">${esc(e.team.name)}</span></a>` : `<span class="text-sm text-slate-200 truncate">${esc(e.team.name)}</span>`}</td>
         <td class="py-2 px-1.5 text-right font-display text-slate-200">${esc(e.stats.P ?? "—")}</td>
         <td class="py-2 px-1.5 text-right font-display ${e.stats.GD === null ? "text-slate-600" : e.stats.GD > 0 ? "text-[#22C55E]" : e.stats.GD < 0 ? "text-[#EF4444]" : "text-slate-200"}">${esc(fmtGD(e.stats.GD))}</td>
@@ -299,7 +311,7 @@ export function mountStandings(root) {
         const isFav = fav && String(fav.id) === String(e.team.id);
         const num = (v) => `<td class="py-2.5 px-2 text-right font-display ${v === null ? "text-slate-600" : "text-slate-200"}">${esc(v ?? "—")}</td>`;
         return `<tr class="border-b border-white/[0.05] last:border-b-0 ${isFav ? "bg-[rgba(229,184,75,0.10)]" : "hover:bg-white/[0.03]"}">
-          <td class="py-2.5 pl-3 pr-2 w-14" title="${esc(zone.label.includes(".") ? t(zone.label) : zone.label)}"><span class="inline-block w-1.5 h-4 rounded-full align-middle mr-2" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
+          <td class="py-2.5 pl-3 pr-2 w-14" title="${esc(zone.label.includes(".") ? t(zone.label) : zone.label)}"><span class="inline-block w-1.5 h-6 rounded-full align-middle mr-2" style="background:${esc(zone.color)}"></span><span class="font-display font-bold ${isFav ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
           <td class="py-2.5 px-2">
             ${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2.5 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async">` : ""}<span class="truncate ${isFav ? "text-[#E5B84B] font-bold" : "text-slate-100 group-hover:text-[#E5B84B]"} transition">${esc(e.team.name)}</span>${isFav ? `<span class="text-[9px] font-display font-bold text-[#14161C] bg-[#E5B84B] rounded px-1 py-px shrink-0">${esc(t("standings.myClubChip"))}</span>` : ""}</a>` : `<span class="text-slate-200">${esc(e.team.name)}</span>`}
           </td>

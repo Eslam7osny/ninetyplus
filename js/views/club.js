@@ -18,15 +18,18 @@ function groupOf(p) {
   return g >= 0 && g <= 3 ? g : 2;
 }
 const wdlBadge = (r) => `<span class="w-6 h-6 grid place-items-center rounded-full font-display text-[11px] font-bold shrink-0 ${r === "W" ? "bg-[#22C55E] text-[#14161C]" : r === "L" ? "bg-[#EF4444] text-white" : "bg-white/15 text-slate-200"}">${esc(r)}</span>`;
+const fmtGD = (v) => (v === null || v === undefined ? "—" : v > 0 ? `+${v}` : String(v));
 
 export function mountClub(root, leagueSlug, teamId) {
   let rosterData = null;
   let schedule = null;
   let upcomingExtra = [];
   let standingEntry = null;
+  let standingsData = null;
+  let fixturesSegment = "upcoming"; // "upcoming" | "finished"
   let seasonYear = null;
   let loading = true;
-  let activeTab = "roster";
+  let activeTab = "overview"; // overview | table | fixtures | squad | news
   let mounted = true;
   let seq = 0;
   // Stats & News tab lazy data (top scorer + club news), loaded on first open.
@@ -82,8 +85,19 @@ export function mountClub(root, leagueSlug, teamId) {
   }
 
   function tabsHtml() {
-    const tabBtn = (key, label) => `<button type="button" role="tab" data-club-tab="${key}" aria-pressed="${activeTab === key}" class="rounded-full px-4 py-2 text-sm font-medium border transition ${activeTab === key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C] font-semibold" : "border-white/12 text-slate-300 hover:border-white/35 hover:text-white"}">${label}</button>`;
-    return `<div class="flex flex-wrap gap-2" role="tablist" aria-label="Club sections">${tabBtn("roster", t("club.tabRoster"))}${tabBtn("fixtures", t("club.tabFixtures"))}${tabBtn("stats", t("club.tabStatsNews"))}</div>`;
+    const tabs = [
+      ["overview", "club.tabOverview"],
+      ["table", "club.tabTable"],
+      ["fixtures", "club.tabFixtures"],
+      ["squad", "club.tabSquad"],
+      ["news", "club.tabNews"],
+    ];
+    return `<div class="flex gap-1 sm:gap-2 border-b border-white/[0.08] overflow-x-auto pp-no-scrollbar" role="tablist" aria-label="Club sections">
+      ${tabs.map(([key, labelKey]) => {
+        const active = activeTab === key;
+        return `<button type="button" role="tab" data-club-tab="${key}" aria-selected="${active}" aria-pressed="${active}" class="relative shrink-0 px-3 sm:px-4 py-2.5 text-sm font-display font-semibold whitespace-nowrap transition ${active ? "text-white" : "text-slate-400 hover:text-white"}">${esc(t(labelKey))}${active ? '<span class="absolute inset-x-3 -bottom-px h-[2px] rounded-full" style="background:#E5B84B" aria-hidden="true"></span>' : ""}</button>`;
+      }).join("")}
+    </div>`;
   }
 
   function rosterHtml() {
@@ -131,36 +145,172 @@ export function mountClub(root, leagueSlug, teamId) {
     </a></li>`;
   }
 
+  function matchResult(m) {
+    const isHome = String(m.home.id) === String(teamId);
+    const gf = isHome ? m.home.score : m.away.score;
+    const ga = isHome ? m.away.score : m.home.score;
+    if (gf === null || ga === null || gf === undefined || ga === undefined) return "D";
+    return gf > ga ? "W" : gf < ga ? "L" : "D";
+  }
+  const finishedMatches = () => (schedule || []).filter((m) => m.status === "finished").sort((a, b) => new Date(b.dateISO) - new Date(a.dateISO));
+  const liveMatches = () => (schedule || []).filter((m) => m.status === "live");
+  function upcomingMatches() {
+    const up = (schedule || []).filter((m) => m.status === "upcoming");
+    const seen = new Set(up.map((m) => m.key));
+    return [...up, ...upcomingExtra.filter((m) => !seen.has(m.key))].sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO));
+  }
+
+  // Group a pre-sorted match list by competition, then by calendar date.
+  function groupedFixturesHtml(list, badgeFor) {
+    if (!list.length) return "";
+    const byComp = new Map();
+    for (const m of list) {
+      const comp = m.leagueName || leagueNameFor(m.leagueSlug || leagueSlug);
+      if (!byComp.has(comp)) byComp.set(comp, []);
+      byComp.get(comp).push(m);
+    }
+    return [...byComp.entries()].map(([comp, matches]) => {
+      const byDate = new Map();
+      for (const m of matches) {
+        const d = localYYYYMMDDOfISO(m.dateISO) || "";
+        if (!byDate.has(d)) byDate.set(d, []);
+        byDate.get(d).push(m);
+      }
+      const dateBlocks = [...byDate.entries()].map(([d, dayMatches]) => `
+        <div class="mt-3 first:mt-0">
+          <p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500">${esc(formatDateLabel(d))}</p>
+          <ol class="list-none mt-2 space-y-2">${dayMatches.map((m) => fixtureRow(m, badgeFor(m))).join("")}</ol>
+        </div>`).join("");
+      return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(comp)}">
+        <h3 class="font-display font-bold text-white tracking-wide">${esc(comp)}</h3>
+        <div class="mt-3 space-y-3">${dateBlocks}</div>
+      </section>`;
+    }).join("");
+  }
+
+  function fixturesSegmentHtml() {
+    const btn = (key, labelKey) => `<button type="button" data-fixtures-segment="${key}" aria-pressed="${fixturesSegment === key}" class="rounded-full px-4 py-1.5 text-sm font-display font-semibold border transition ${fixturesSegment === key ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C]" : "border-white/10 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(labelKey))}</button>`;
+    return `<div class="flex justify-center" role="group" aria-label="${esc(t("club.tabFixtures"))}">
+      <div class="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.03] p-1 max-w-full">${btn("upcoming", "club.segUpcoming")}${btn("finished", "club.segFinished")}</div>
+    </div>`;
+  }
+
   function fixturesHtml() {
     if (!schedule) return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.fixturesUnavailable"))}</p></section>`;
-    const finished = [], live = [], upcoming = [];
-    for (const m of schedule) {
-      if (m.status === "finished") finished.push(m);
-      else if (m.status === "live") live.push(m);
-      else if (m.status === "upcoming") upcoming.push(m);
+    const toggle = fixturesSegmentHtml();
+    if (fixturesSegment === "finished") {
+      const finished = finishedMatches();
+      const body = finished.length
+        ? groupedFixturesHtml(finished, (m) => wdlBadge(matchResult(m)))
+        : `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-500">${esc(t("club.noFinished"))}</p></section>`;
+      return `<div class="space-y-3.5">${toggle}${body}</div>`;
     }
-    const last5 = [...finished].reverse().slice(0, 5);
-    const seenKeys = new Set(upcoming.map((m) => m.key));
-    const next5 = [...upcoming, ...upcomingExtra.filter((m) => !seenKeys.has(m.key))].sort((a, b) => new Date(a.dateISO) - new Date(b.dateISO)).slice(0, 5);
-    const resultOf = (m) => {
-      const isHome = String(m.home.id) === String(teamId);
-      const gf = isHome ? m.home.score : m.away.score;
-      const ga = isHome ? m.away.score : m.home.score;
-      if (gf === null || ga === null) return "D";
-      return gf > ga ? "W" : gf < ga ? "L" : "D";
-    };
-    if (!last5.length && !next5.length && !live.length) {
-      return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.noFixtures"))}</p></section>`;
+    const live = liveMatches();
+    const upcoming = upcomingMatches();
+    const liveHtml = live.length
+      ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" style="border-color:rgba(239,68,68,0.3)"><h3 class="font-display font-bold text-[#EF4444] tracking-wide flex items-center gap-2"><span class="live-dot w-2 h-2 rounded-full"></span>${esc(t("club.liveNow"))}</h3><ol class="list-none mt-3 space-y-2">${live.map((m) => fixtureRow(m, wdlBadge("D"))).join("")}</ol></section>`
+      : "";
+    const body = upcoming.length
+      ? groupedFixturesHtml(upcoming, () => "")
+      : (live.length ? "" : `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-500">${esc(t("club.noUpcoming"))}</p></section>`);
+    if (!live.length && !upcoming.length && !finishedMatches().length) {
+      return `<div class="space-y-3.5">${toggle}<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("club.noFixtures"))}</p></section></div>`;
     }
+    return `<div class="space-y-3.5">${toggle}${liveHtml}${body}</div>`;
+  }
+
+  function standingHighlightHtml() {
+    if (!standingEntry) {
+      return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.standingHighlight"))}</h3><p class="text-sm text-slate-500 mt-2">${esc(t("club.rankNA"))}</p></section>`;
+    }
+    const st = standingEntry.stats || {};
+    const team = teamIdentity();
+    const wdl = st.W !== null && st.W !== undefined ? `${esc(t("standings.thW"))} ${esc(st.W)} · ${esc(t("standings.thD"))} ${esc(st.D ?? "—")} · ${esc(t("standings.thL"))} ${esc(st.L ?? "—")}` : "";
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="${esc(t("club.standingHighlight"))}">
+      <div class="flex items-center gap-4">
+        <span class="font-display font-bold text-4xl text-[#E5B84B] shrink-0">#${esc(standingEntry.rank)}</span>
+        <div class="min-w-0">
+          <p class="text-[10px] font-display uppercase tracking-[0.14em] text-slate-500">${esc(t("club.standingHighlight"))}</p>
+          <p class="font-display font-bold text-white truncate mt-0.5">${esc(leagueNameFor(leagueSlug))}</p>
+          <p class="text-xs text-slate-400 mt-0.5 truncate">${esc(team.name)}${wdl ? ` · ${wdl}` : ""} · GD ${esc(fmtGD(st.GD))} · <span class="font-display font-bold text-white">${esc(st.Pts ?? "—")} ${esc(t("standings.pts"))}</span></p>
+        </div>
+        <button type="button" data-club-goto="table" class="ml-auto shrink-0 rounded-xl px-3 py-2 text-sm font-semibold border border-[#E5B84B]/50 text-[#E5B84B] hover:bg-[#E5B84B]/10 transition">${esc(t("standings.seeFullTable"))}</button>
+      </div>
+    </section>`;
+  }
+
+  function nextMatchCardHtml() {
+    const next = liveMatches()[0] || upcomingMatches()[0] || null;
+    if (!next) {
+      return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full min-w-0"><h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.nextMatch"))}</h3><p class="text-sm text-slate-500 mt-2">${esc(t("club.noUpcoming"))}</p></section>`;
+    }
+    const isLive = next.status === "live";
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full min-w-0" aria-label="${esc(t("club.nextMatch"))}">
+      <h3 class="font-display font-bold text-white tracking-wide flex items-center gap-2">${esc(t("club.nextMatch"))}${isLive ? `<span class="flex items-center gap-1.5 text-[10px] font-display font-bold text-[#EF4444]"><span class="live-dot w-1.5 h-1.5 rounded-full"></span>${esc(t("club.liveNow"))}</span>` : ""}</h3>
+      <ol class="list-none mt-3">${fixtureRow(next, "")}</ol>
+    </section>`;
+  }
+
+  function teamFormHtml() {
+    const last5 = finishedMatches().slice(0, 5);
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full min-w-0" aria-label="${esc(t("club.teamForm"))}">
+      <h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.teamForm"))}</h3>
+      ${last5.length ? `<ol class="list-none mt-3 space-y-2">${last5.map((m) => fixtureRow(m, wdlBadge(matchResult(m)))).join("")}</ol>` : `<p class="text-sm text-slate-500 mt-2">${esc(t("club.noFinished"))}</p>`}
+    </section>`;
+  }
+
+  function overviewHtml() {
     return `<div class="space-y-3.5">
-      ${live.length ? `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter border-[#EF4444]/30" style="border-color:rgba(239,68,68,0.3)"><h3 class="font-display font-bold text-[#EF4444] tracking-wide flex items-center gap-2"><span class="live-dot w-2 h-2 rounded-full"></span>${esc(t("club.liveNow"))}</h3><ol class="list-none mt-3 space-y-2">${live.map((m) => fixtureRow(m, wdlBadge("D"))).join("")}</ol></section>` : ""}
-      <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.last5"))}</h3>
-        ${last5.length ? `<ol class="list-none mt-3 space-y-2">${last5.map((m) => fixtureRow(m, wdlBadge(resultOf(m)))).join("")}</ol>` : `<p class="text-sm text-slate-500 mt-2">${esc(t("club.noFinished"))}</p>`}
-      </section>
-      <section class="glass rounded-2xl p-4 sm:p-5 pp-enter"><h3 class="font-display font-bold text-white tracking-wide">${esc(t("club.next5"))}</h3>
-        ${next5.length ? `<ol class="list-none mt-3 space-y-2">${next5.map((m) => fixtureRow(m, "")).join("")}</ol>` : `<p class="text-sm text-slate-500 mt-2">${esc(t("club.noUpcoming"))}</p>`}
-      </section>
+      ${standingHighlightHtml()}
+      <div class="grid lg:grid-cols-2 gap-3.5 items-start">${nextMatchCardHtml()}${teamFormHtml()}</div>
+      ${seasonStatsHtml()}
     </div>`;
+  }
+
+  // Vivid zone palette (mirrors standings.js): CL green, Europa blue,
+  // Conference/Playoffs amber, relegation red, relegation playoff purple.
+  function zoneColorFor(rank, total) {
+    if (leagueSlug === "uefa.champions") {
+      if (rank <= 8) return "#22C55E";
+      if (rank <= 24) return "#F59E0B";
+      return "#EF4444";
+    }
+    if (rank <= 4) return "#22C55E";
+    if (rank === 5) return "#3B82F6";
+    if (leagueSlug === "ger.1" && rank === total - 1) return "#A855F7";
+    if ((leagueSlug === "esp.1" || leagueSlug === "ita.1") && rank === 6) return "#F59E0B";
+    if (rank > total - 3) return "#EF4444";
+    return "rgba(255,255,255,0.12)";
+  }
+
+  function tableTabHtml() {
+    if (!standingsData?.groups?.length) {
+      return `<section class="glass rounded-2xl p-5 pp-enter"><p class="text-sm text-slate-400">${esc(t("standings.unavailable"))}</p></section>`;
+    }
+    const num = (v) => `<td class="py-2.5 px-2 text-right font-display ${v === null || v === undefined ? "text-slate-600" : "text-slate-200"}">${esc(v ?? "—")}</td>`;
+    const blocks = standingsData.groups.map((g) => {
+      const total = g.entries.length;
+      const rows = g.entries.map((e) => {
+        const isThis = String(e.team.id) === String(teamId);
+        const color = zoneColorFor(e.rank, total); // vivid palette overrides ESPN note hex
+        return `<tr class="border-b border-white/[0.05] last:border-b-0 ${isThis ? "bg-[rgba(229,184,75,0.10)]" : "hover:bg-white/[0.03]"}">
+          <td class="py-2.5 pl-3 pr-2 w-14"><span class="inline-block w-1.5 h-6 rounded-full align-middle mr-2" style="background:${esc(color)}"></span><span class="font-display font-bold ${isThis ? "text-[#E5B84B]" : "text-white"}">${esc(e.rank)}</span></td>
+          <td class="py-2.5 px-2">${e.team.id ? `<a href="#club/${esc(leagueSlug)}/${esc(e.team.id)}" class="flex items-center gap-2.5 min-w-0 group">${e.team.logo ? `<img src="${esc(e.team.logo)}" alt="" class="w-7 h-7 object-contain shrink-0" loading="lazy" decoding="async">` : ""}<span class="truncate ${isThis ? "text-[#E5B84B] font-bold" : "text-slate-100 group-hover:text-[#E5B84B]"} transition">${esc(e.team.name)}</span></a>` : `<span class="text-slate-200">${esc(e.team.name)}</span>`}</td>
+          ${num(e.stats.P)}${num(e.stats.W)}${num(e.stats.D)}${num(e.stats.L)}${num(e.stats.GF)}${num(e.stats.GA)}
+          <td class="py-2.5 px-2 text-right font-display ${e.stats.GD === null ? "text-slate-600" : e.stats.GD > 0 ? "text-[#22C55E]" : e.stats.GD < 0 ? "text-[#EF4444]" : "text-slate-200"}">${esc(fmtGD(e.stats.GD))}</td>
+          <td class="py-2.5 px-2 text-right font-display font-bold text-white">${esc(e.stats.Pts ?? "—")}</td>
+        </tr>`;
+      }).join("");
+      return `<section class="glass rounded-2xl overflow-hidden pp-enter" aria-label="${esc(g.name || league.name)} standings">
+        ${standingsData.groups.length > 1 ? `<h2 class="font-display font-bold text-white px-4 pt-4">${esc(g.name)}</h2>` : ""}
+        <div class="overflow-x-auto pp-scroll"><table class="w-full min-w-[560px] text-sm">
+          <thead><tr class="border-b border-white/[0.08] text-[11px] uppercase tracking-wider text-slate-500 font-display">
+            <th class="text-left py-2.5 pl-3 pr-2 w-14 font-medium">#</th><th class="text-left py-2.5 px-2 font-medium">${esc(t("standings.thClub"))}</th>
+            ${["standings.thP", "standings.thW", "standings.thD", "standings.thL", "standings.thGF", "standings.thGA", "standings.thGD", "standings.thPts"].map((h) => `<th class="text-right py-2.5 px-2 font-medium">${esc(t(h))}</th>`).join("")}
+          </tr></thead><tbody>${rows}</tbody>
+        </table></div></section>`;
+    }).join("");
+    return `<div class="space-y-3.5">${blocks}</div>`;
   }
 
   // ---- Season Stats & club news (Stats & News tab) ----
@@ -272,8 +422,9 @@ export function mountClub(root, leagueSlug, teamId) {
     </section>`;
   }
 
-  function statsNewsHtml() {
-    return `<div class="space-y-6">${seasonStatsHtml()}${clubNewsHtml()}</div>`;
+  function ensureTabData(forceNews = false) {
+    if (activeTab === "overview") ensureTopScorer();
+    else if (activeTab === "news") ensureNews(forceNews);
   }
 
   function fallbackSeasonYear() {
@@ -326,11 +477,6 @@ export function mountClub(root, leagueSlug, teamId) {
       });
   }
 
-  function ensureStatsTabData(forceNews = false) {
-    ensureTopScorer();
-    ensureNews(forceNews);
-  }
-
   function render() {
     if (!mounted) return;
     const y = window.scrollY;
@@ -341,7 +487,12 @@ export function mountClub(root, leagueSlug, teamId) {
         <p class="text-sm text-slate-400 text-center">${esc(t("club.loading"))}</p></div>`;
       return;
     }
-    root.innerHTML = `<div class="space-y-3.5">${headerHtml()}${tabsHtml()}${activeTab === "roster" ? rosterHtml() : activeTab === "stats" ? statsNewsHtml() : fixturesHtml()}</div>`;
+    const body = activeTab === "overview" ? overviewHtml()
+      : activeTab === "table" ? tableTabHtml()
+      : activeTab === "squad" ? rosterHtml()
+      : activeTab === "news" ? clubNewsHtml()
+      : fixturesHtml();
+    root.innerHTML = `<div class="space-y-3.5">${headerHtml()}${tabsHtml()}${body}</div>`;
     initPlayerAvatars(root);
     if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
   }
@@ -365,6 +516,7 @@ export function mountClub(root, leagueSlug, teamId) {
     schedule = rSchedule.status === "fulfilled" ? rSchedule.value : null;
     standingEntry = null;
     seasonYear = rStandings.status === "fulfilled" ? (rStandings.value.seasonYear ?? null) : null;
+    standingsData = rStandings.status === "fulfilled" ? rStandings.value : null;
     if (rStandings.status === "fulfilled") {
       for (const g of rStandings.value.groups || []) {
         const found = g.entries.find((e) => String(e.team.id) === String(teamId));
@@ -382,7 +534,7 @@ export function mountClub(root, leagueSlug, teamId) {
     }
     loading = false;
     render();
-    if (activeTab === "stats") ensureStatsTabData(bypass);
+    ensureTabData(bypass);
   }
 
   function onFavorite() { if (mounted) render(); }
@@ -392,11 +544,24 @@ export function mountClub(root, leagueSlug, teamId) {
   window.addEventListener("pp:refresh", onRefresh);
 
   root.addEventListener("click", (e) => {
+    const seg = e.target.closest("[data-fixtures-segment]");
+    if (seg) {
+      const v = seg.dataset.fixturesSegment;
+      if ((v === "upcoming" || v === "finished") && v !== fixturesSegment) { fixturesSegment = v; render(); }
+      return;
+    }
+    const gotoTab = e.target.closest("[data-club-goto]");
+    if (gotoTab) {
+      activeTab = gotoTab.dataset.clubGoto;
+      render();
+      ensureTabData();
+      return;
+    }
     const tab = e.target.closest("[data-club-tab]");
     if (tab) {
       activeTab = tab.dataset.clubTab;
       render();
-      if (activeTab === "stats") ensureStatsTabData();
+      ensureTabData();
       return;
     }
     if (e.target.closest("[data-club-news-retry]")) { ensureNews(true); render(); return; }

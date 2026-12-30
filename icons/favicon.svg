@@ -1,16 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>90+ — NinetyPlus</title>
-  <!-- Favicon: zero outer margin, crisp 2.5px gold outer border, matte
-       obsidian fill edge-to-edge so it stays sharp at 16x16 in browser tabs. -->
-  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0D0E12"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#E5B84B" stroke-width="2.5"/>
-  <!-- Bold, natural unstretched "90" in pure white (each digit ~16w x 28h,
-       heavier 5.2 stroke for small-size legibility) + chunky bright gold
-       "+" (13x13, 4.5 thick) on the same centre axis (y=32). -->
-  <g fill="none" stroke="#FFFFFF" stroke-width="5.2" stroke-linejoin="miter" stroke-linecap="square">
-    <path d="M9.2 20.2h8.4l3.2 3.2v5.2c0 3.8-2.3 6.2-5.6 6.4-3.1.2-5.6-2.3-5.6-5.8V20.2Z"/>
-    <path d="M20.8 23.4v13.4c0 4.6-2.7 7.4-6.3 6.6"/>
-    <path d="M30.4 20.2h5.2l3.2 3.2v17.2l-3.2 3.2h-5.2l-3.2-3.2V23.4Z"/>
-  </g>
-  <path d="M48.25 25.5h4.5v4.25h4.25v4.5h-4.25v4.25h-4.5v-4.25h-4.25v-4.5h4.25Z" fill="#E5B84B"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect x="2" y="2" width="96" height="96" rx="20" fill="#12141A" stroke="#E5B84B" stroke-width="4"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M17 31 H31 L37 37 V63 L31 69 H17 L11 63 V58 H19 V61 H29 V53 H17 L11 47 V37 Z M19 39 V45 H29 V39 Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M48 31 H62 L68 37 V63 L62 69 H48 L42 63 V37 Z M50 39 V61 H60 V39 Z"/>
+  <rect x="73" y="46.5" width="17" height="7" fill="#E5B84B"/>
+  <rect x="78" y="41.5" width="7" height="17" fill="#E5B84B"/>
 </svg>

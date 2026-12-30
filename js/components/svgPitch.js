@@ -130,19 +130,36 @@ function badgeClusterSvg(x, y, r, badges, maxX) {
   return `<g class="pp-player-badges" data-badge-summary="${esc(summary)}"><title>${esc(summary)}</title>${parts.join("")}</g>`;
 }
 
+/** Shorten long pitch labels so adjacent names never overlap: prefer the
+ *  surname alone, then a clean ellipsis truncation as a last resort. */
+function pitchShortName(p) {
+  let n = String(p.shortName || p.name || "").trim();
+  if (n.length > 16) {
+    const surname = n.split(/\s+/).at(-1) || "";
+    if (surname.length >= 3 && surname.length < n.length) n = surname;
+  }
+  if (n.length > 18) n = `${n.slice(0, 17).trim()}…`;
+  return n;
+}
+
 function playerMarker(x, y, p, side, href, teamName, opts = {}) {
   const grad = side === "home" ? "url(#ppHomeGrad)" : "url(#ppAwayGrad)";
   const r = opts.r || 16;
   const label = opts.label !== undefined ? opts.label : (p.jersey !== "" && p.jersey != null ? String(p.jersey) : (p.posAbbr || "?"));
   const clipId = `ppClip-${esc(opts.variant || "h")}-${side}-${String(p.id || "x").replace(/[^A-Za-z0-9_-]/g, "")}`;
   const cached = getCachedPhotoSync(p);
-  const cachedUrl = cached.state === "hit" ? safeHttpsUrl(cached.url) : "";
+  // Layer an ESPN CDN headshot immediately (both orientations share this
+  // marker): the resolver later upgrades it to a TSDB/Wikipedia photo when
+  // the CDN has none. Broken CDN images remove themselves via the global
+  // error handler, falling back to the numbered circle.
+  const cdnUrl = p.id ? safeHttpsUrl(`https://a.espncdn.com/i/headshots/soccer/players/full/${encodeURIComponent(p.id)}.png`) : "";
+  const cachedUrl = cached.state === "hit" ? safeHttpsUrl(cached.url) : cdnUrl;
   const hasJersey = p.jersey !== "" && p.jersey != null;
   const showPill = opts.pill !== false && hasJersey;
   const badgeSvg = opts.badges ? badgeClusterSvg(x, y, r, opts.badges, opts.maxX || PW - 6) : "";
   const badgeGroup = badgeSvg ? `<g transform="translate(0 ${y - r - 6})">${badgeSvg}</g>` : "";
   const captainSuffix = p.captain ? " (c)" : "";
-  const nameLabel = `${esc(opts.nameLabel || p.shortName || p.name)}${captainSuffix}`;
+  const nameLabel = `${esc(opts.nameLabel || pitchShortName(p))}${captainSuffix}`;
   const inner = `<g class="pp-pitch-node" data-pitch-player data-player-id="${esc(p.id || "")}" data-player-name="${esc(p.name || "")}" data-team-name="${esc(teamName || "")}" data-px="${x}" data-py="${y}" data-r="${r}" data-clip="${clipId}">
     <title>${esc(p.name)}${p.position ? ` — ${esc(p.position)}` : ""}${hasJersey ? ` · #${esc(p.jersey)}` : ""}${captainSuffix}${opts.badgeSummary ? ` · ${esc(opts.badgeSummary)}` : ""}</title>
     <clipPath id="${clipId}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>
@@ -166,9 +183,14 @@ export function initPitchPhotos(container) {
     const who = { id: g.dataset.playerId, name: g.dataset.playerName };
     const cached = getCachedPhotoSync(who);
     if (cached.state === "none") return;
-    const insert = (rawUrl) => {
+    const insert = (rawUrl, { replace = false } = {}) => {
       const url = safeHttpsUrl(rawUrl);
-      if (!url || g.querySelector("image.pp-pitch-photo")) return;
+      if (!url) return;
+      const current = g.querySelector("image.pp-pitch-photo");
+      if (current) {
+        if (!replace || current.getAttribute("href") === url) return;
+        current.remove();
+      }
       const x = Number(g.dataset.px), y = Number(g.dataset.py);
       const r = Number(g.dataset.r || 16);
       const img = document.createElementNS(SVGNS, "image");
@@ -186,7 +208,7 @@ export function initPitchPhotos(container) {
       if (pill) g.insertBefore(img, pill); else g.appendChild(img);
     };
     if (cached.state === "hit") { insert(cached.url); return; }
-    resolvePlayerPhoto(who, g.dataset.teamName || "").then((url) => { if (url && g.isConnected) insert(url); }).catch(() => {});
+    resolvePlayerPhoto(who, g.dataset.teamName || "").then((url) => { if (url && g.isConnected) insert(url, { replace: true }); }).catch(() => {});
   });
 }
 
@@ -211,8 +233,7 @@ function tacticalSide(lineup, side, linkFor = null, teamName = "") {
 }
 
 function verticalLabelName(p) {
-  const base = p.shortName || p.name || "";
-  return base;
+  return pitchShortName(p);
 }
 
 function tacticalSideVertical(lineup, side, linkFor = null, teamName = "", events = []) {
@@ -316,8 +337,9 @@ function noticeFor(data, mode) {
     : "Shot coordinates aren't available for this match yet.";
 }
 
-/** Compact pitch with one highlighted natural-position zone (GK 0 / DEF 1 / MID 2 / FWD 3). */
-export function zonePitchSvg(groupKey) {
+/** Compact pitch with the primary natural-position zone highlighted in gold
+ *  (GK 0 / DEF 1 / MID 2 / FWD 3); secondary zones render muted slate. */
+export function zonePitchSvg(groupKey, secondaryKeys = []) {
   const zones = {
     0: { x: PX, y: CY - 95, w: 118, h: 190, fill: "rgba(229,184,75,0.28)", stroke: "#E5B84B", dx: PX + 52, dy: CY, labelKey: "groups.gk" },
     1: { x: PX, y: PY, w: 185, h: PHEI, fill: "rgba(229,184,75,0.13)", stroke: "#E5B84B", dx: PX + 105, dy: CY, labelKey: "groups.def" },
@@ -325,8 +347,12 @@ export function zonePitchSvg(groupKey) {
     3: { x: PX + PWID - 185, y: PY, w: 185, h: PHEI, fill: "rgba(208,140,74,0.16)", stroke: "#D08C4A", dx: PX + PWID - 105, dy: CY, labelKey: "groups.fwd" },
   };
   const z = zones[groupKey] || zones[2];
+  const secondary = (secondaryKeys || []).filter((k) => zones[k] && k !== groupKey)
+    .map((k) => `<rect x="${zones[k].x}" y="${zones[k].y}" width="${zones[k].w}" height="${zones[k].h}" fill="rgba(148,163,184,0.10)" stroke="#7C8DA6" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>`)
+    .join("");
   return `<svg class="pp-pitch-svg w-full h-auto" viewBox="0 0 ${PW} ${PH}" role="img" aria-label="${esc(t(z.labelKey))}">
     ${pitchLines()}
+    ${secondary}
     <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="${z.fill}" stroke="${z.stroke}" stroke-width="2" stroke-dasharray="7 5"/>
     <circle cx="${z.dx}" cy="${z.dy}" r="17" fill="${z.stroke}" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
     <circle cx="${z.dx}" cy="${z.dy}" r="42" fill="none" stroke="${z.stroke}" stroke-width="1.4" opacity="0.65"/>

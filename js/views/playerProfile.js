@@ -15,6 +15,48 @@ const RADAR_DEFS = [
   { key: "shotsOnTarget", labelKey: "profile.axisOnTarget" },
   { key: "yellowCards", labelKey: "profile.axisYellow" },
 ];
+// Position-aware radar axes per group (GK 0 / DEF 1 / MID 2 / FWD 3). Each def
+// tries its candidate stat keys in order; axes with no data for either player
+// are dropped, and the generic set tops up sparse groups to a minimum.
+const RADAR_BY_GROUP = {
+  0: [
+    { keys: ["appearances"], labelKey: "profile.axisApps" },
+    { keys: ["minutesPlayed", "minutes"], labelKey: "profile.axisMinutes" },
+    { keys: ["saves", "totalSaves", "goalkeepingSaves", "shotsSaved"], labelKey: "profile.axisSaves" },
+    { keys: ["cleanSheets", "cleanSheet", "shutouts"], labelKey: "profile.axisCleanSheets" },
+    { keys: ["goalsConceded", "concededGoals", "goalsAgainst"], labelKey: "profile.axisConceded" },
+    { keys: ["yellowCards"], labelKey: "profile.axisYellow" },
+    { keys: ["redCards"], labelKey: "profile.axisRed" },
+  ],
+  1: [
+    { keys: ["appearances"], labelKey: "profile.axisApps" },
+    { keys: ["tacklesWon", "totalTackles", "tackles"], labelKey: "profile.axisTackles" },
+    { keys: ["interceptions"], labelKey: "profile.axisInterceptions" },
+    { keys: ["clearances"], labelKey: "profile.axisClearances" },
+    { keys: ["totalGoals"], labelKey: "profile.axisGoals" },
+    { keys: ["foulsCommitted", "fouls"], labelKey: "profile.axisFouls" },
+    { keys: ["yellowCards"], labelKey: "profile.axisYellow" },
+  ],
+  2: [
+    { keys: ["appearances"], labelKey: "profile.axisApps" },
+    { keys: ["goalAssists"], labelKey: "profile.axisAssists" },
+    { keys: ["accuratePasses", "passesCompleted", "completedPasses"], labelKey: "profile.axisPasses" },
+    { keys: ["keyPasses", "chancesCreated"], labelKey: "profile.axisKeyPasses" },
+    { keys: ["totalGoals"], labelKey: "profile.axisGoals" },
+    { keys: ["tacklesWon", "totalTackles", "tackles"], labelKey: "profile.axisTackles" },
+    { keys: ["yellowCards"], labelKey: "profile.axisYellow" },
+  ],
+  3: [
+    { keys: ["appearances"], labelKey: "profile.axisApps" },
+    { keys: ["totalGoals"], labelKey: "profile.axisGoals" },
+    { keys: ["goalAssists"], labelKey: "profile.axisAssists" },
+    { keys: ["totalShots"], labelKey: "profile.axisShots" },
+    { keys: ["shotsOnTarget"], labelKey: "profile.axisOnTarget" },
+    { keys: ["foulsCommitted", "fouls"], labelKey: "profile.axisFouls" },
+    { keys: ["yellowCards"], labelKey: "profile.axisYellow" },
+  ],
+};
+const GROUP_LABEL_KEYS = ["groups.gk", "groups.def", "groups.mid", "groups.fwd"];
 const fmtVal = (v) => (v === null || v === undefined ? "—" : String(v));
 
 export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
@@ -25,6 +67,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
   let standingEntry = null;
   let nextMatch = null;
   let compareId = null;
+  let statsMode = "total"; // "total" | "per90"
   let careerTotals = null;
   let careerRows = [];
   let gameLogRows = [];
@@ -43,21 +86,24 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
 
   function identityHtml() {
     const p = player;
-    const facts = [
-      ["profile.jersey", p.jersey !== "" && p.jersey != null ? `#${p.jersey}` : "—"],
-      ["profile.position", p.position || p.posAbbr || "—"],
-      ["profile.age", p.age != null ? String(p.age) : "—"],
-      ["profile.height", p.height || "—"],
-      ["profile.weight", p.weight || "—"],
-      ["profile.nationality", p.nationality || "—"],
-      ["profile.dob", p.dob ? formatDateLabel(localYYYYMMDDOfISO(p.dob) || "") : "—"],
-      ["profile.club", null], // rendered as link below
-    ];
-    const factsHtml = facts.map(([key, value]) => key === "profile.club"
-      ? `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group">${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#E5B84B] transition truncate">${esc(team?.name || "Club")}</span></a></div>`
-      : `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500">${esc(t(key))}</p><p class="font-display font-bold text-white text-sm mt-1 truncate">${esc(value)}</p></div>`
-    ).join("");
-    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" aria-label="Player identity">
+    const tile = (labelKey, valueHtml) => `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2.5 min-w-0"><p class="text-[10px] font-display uppercase tracking-wider text-slate-500 leading-snug">${esc(t(labelKey))}</p>${valueHtml}</div>`;
+    const textVal = (v) => `<p class="font-display font-bold text-white text-sm mt-1 truncate">${esc(v)}</p>`;
+    // Clean 2x3 bio grid: Position | Age | Height | Weight |
+    // Preferred Foot/Nationality | Shirt/Club.
+    const footNatHtml = p.foot
+      ? textVal(p.foot)
+      : `<p class="flex items-center gap-1.5 mt-1 min-w-0">${p.flag ? `<img src="${esc(p.flag)}" alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain shrink-0">` : ""}<span class="font-display font-bold text-white text-sm truncate">${esc(p.nationality || "—")}</span></p>`;
+    const shirtClubHtml = `<a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="flex items-center gap-2 mt-1 group min-w-0">${p.jersey !== "" && p.jersey != null ? `<span class="font-display font-bold text-[#E5B84B] text-sm shrink-0">#${esc(p.jersey)}</span>` : ""}${team?.logo ? `<img src="${esc(team.logo)}" alt="" loading="lazy" decoding="async" class="w-6 h-6 object-contain shrink-0">` : ""}<span class="text-sm font-semibold text-white group-hover:text-[#E5B84B] transition truncate">${esc(team?.name || "Club")}</span></a>`;
+    const factsHtml = [
+      tile("profile.position", textVal(p.position || p.posAbbr || "—")),
+      tile("profile.age", textVal(p.age != null ? String(p.age) : "—")),
+      tile("profile.height", textVal(p.height || "—")),
+      tile("profile.weight", textVal(p.weight || "—")),
+      tile("profile.footNationality", footNatHtml),
+      tile("profile.shirtClub", shirtClubHtml),
+    ].join("");
+    // Club-tinted matte hero banner fading into the surface (#16181F dark).
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter h-full" style="background:linear-gradient(120deg, ${esc(league.accent)}40, var(--pp-surface) 62%)" aria-label="Player identity">
       <div class="flex items-start gap-4">
         ${playerAvatarHtml(p, { sizeClass: "w-16 h-16 sm:w-20 sm:h-20", textClass: "text-xl", style: "border:1px solid rgba(229,184,75,0.5)", teamName: team?.name || "" })}
         <div class="min-w-0 flex-1">
@@ -73,7 +119,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         </div>
         ${p.jersey !== "" && p.jersey != null ? `<span class="font-display font-bold text-4xl text-white/[0.14] shrink-0" aria-hidden="true">#${esc(p.jersey)}</span>` : ""}
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">${factsHtml}</div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4">${factsHtml}</div>
       ${coach ? `<p class="text-xs text-slate-500 mt-3">${esc(t("profile.coach"))}: <span class="text-slate-300">${esc(coach.name)}</span></p>` : ""}
     </section>`;
   }
@@ -103,14 +149,43 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     if (core && core[key] !== null && core[key] !== undefined) return core[key];
     return p?.stats?.[key]?.value ?? null;
   }
-  function radarAxes(a, b) {
-    const axes = [];
-    for (const def of RADAR_DEFS) {
-      const av = statVal(a, def.key), bv = statVal(b, def.key);
-      if (av === null || av === undefined || bv === null || bv === undefined) continue;
-      axes.push({ ...def, av, bv });
+  function statValForDef(p, def) {
+    const keys = def.keys || [def.key];
+    for (const k of keys) {
+      const v = statVal(p, k);
+      if (v !== null && v !== undefined) return v;
     }
-    return axes;
+    return null;
+  }
+  function radarAxes(a, b) {
+    const group = Math.min(3, Math.max(0, posGroup(a)));
+    const axes = [];
+    const used = new Set();
+    const tryDef = (def) => {
+      if (used.has(def.labelKey)) return;
+      const av = statValForDef(a, def), bv = statValForDef(b, def);
+      if (av === null || av === undefined || bv === null || bv === undefined) return;
+      axes.push({ ...def, av, bv });
+      used.add(def.labelKey);
+    };
+    (RADAR_BY_GROUP[group] || RADAR_DEFS).forEach(tryDef);
+    if (axes.length < 3) RADAR_DEFS.forEach((d) => { if (axes.length < 6) tryDef(d); });
+    return axes.slice(0, 7);
+  }
+  function secondaryGroups(p, primary) {
+    const out = [];
+    for (const seg of String(p.posAbbr || "").split("/")) {
+      const g = posGroup({ posAbbr: seg.trim(), position: "" });
+      if (g >= 0 && g <= 3 && g !== primary && !out.includes(g)) out.push(g);
+    }
+    return out;
+  }
+  // Total | Per-90 rate formatting (countable stats only; minutes > 0).
+  function rateVal(v, mins) {
+    if (v === null || v === undefined) return "—";
+    if (statsMode !== "per90") return String(v);
+    if (!mins || mins <= 0) return "—";
+    return (v / (mins / 90)).toFixed(2);
   }
 
   function radarHtml() {
@@ -130,9 +205,11 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
           ${axes.map((a) => `<div class="flex items-center gap-2 py-1 border-b border-white/[0.05]"><span class="text-slate-400 w-24 shrink-0">${esc(t(a.labelKey))}</span><span class="font-display font-bold text-[#E5B84B]">${esc(fmtVal(a.av))}</span><span class="text-slate-600">${esc(t("common.vs"))}</span><span class="font-display font-bold text-[#93A5BB]">${esc(fmtVal(a.bv))}</span></div>`).join("")}
         </div>`;
     }
+    const groupKey = GROUP_LABEL_KEYS[Math.min(3, Math.max(0, posGroup(player)))];
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Radar comparison">
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.radar"))}</h3>
+        <span class="text-[10px] font-display font-bold px-2 py-0.5 rounded-full border border-[#E5B84B]/50 text-[#E5B84B]">${esc(t(groupKey))}</span>
         <label class="flex flex-wrap items-center gap-2 text-xs text-slate-400 min-w-0 max-w-full basis-full sm:basis-auto sm:ml-auto">${esc(t("profile.compareWith"))}
           <select id="pp-radar-select" aria-label="Player to compare" class="rounded-xl border border-white/12 bg-[#16181F] px-2.5 py-2 text-sm text-white outline-none focus:border-[#E5B84B]/50 min-w-0 w-full sm:w-auto max-w-full sm:max-w-[230px] flex-1 sm:flex-none truncate">${options}</select>
         </label>
@@ -141,18 +218,27 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     </section>`;
   }
 
+  function statsModeToggleHtml() {
+    const btn = (mode, labelKey) => `<button type="button" data-stats-mode="${mode}" aria-pressed="${statsMode === mode}" class="rounded-full px-3.5 py-1.5 text-sm font-display font-semibold border transition ${statsMode === mode ? "bg-[#E5B84B] border-[#E5B84B] text-[#14161C]" : "border-white/10 text-slate-300 hover:border-white/35 hover:text-white"}">${esc(t(labelKey))}</button>`;
+    return `<div class="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.03] p-1 max-w-full" role="group" aria-label="${esc(t("profile.careerTotals"))}">${btn("total", "profile.statsTotal")}${btn("per90", "profile.statsPer90")}</div>`;
+  }
+
   function careerKpiHtml() {
     if (!careerTotals) return "";
+    const mins = careerTotals.minutes;
     const items = [
-      ["profile.kpiApps", careerTotals.apps],
-      ["profile.kpiGoals", careerTotals.goals],
-      ["profile.kpiAssists", careerTotals.assists],
-      ["profile.kpiYellow", careerTotals.yellow],
-      ["profile.kpiRed", careerTotals.red],
-    ].filter(([, v]) => v !== null && v !== undefined);
+      ["profile.kpiApps", fmtVal(careerTotals.apps)],
+      ["profile.kpiGoals", rateVal(careerTotals.goals, mins)],
+      ["profile.kpiAssists", rateVal(careerTotals.assists, mins)],
+      ["profile.kpiYellow", rateVal(careerTotals.yellow, mins)],
+      ["profile.kpiRed", rateVal(careerTotals.red, mins)],
+    ].filter(([key, v]) => key === "profile.kpiApps" ? (careerTotals.apps !== null && careerTotals.apps !== undefined) : (v !== null && v !== undefined));
     if (!items.length) return "";
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Career totals">
-      <h3 class="font-display font-bold text-white tracking-wide mb-3">${esc(t("profile.careerTotals"))}</h3>
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.careerTotals"))}</h3>
+        <span class="ml-auto">${statsModeToggleHtml()}</span>
+      </div>
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
         ${items.map(([key, v]) => `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-3 text-center"><p class="font-display font-bold text-2xl text-white">${esc(v)}</p><p class="text-[10px] font-display uppercase tracking-wider text-slate-500 mt-1">${esc(t(key))}</p></div>`).join("")}
       </div>
@@ -165,7 +251,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       <td class="py-2.5 px-3 font-display font-semibold text-white whitespace-nowrap">${esc(r.season)}</td>
       <td class="py-2.5 px-3 text-slate-200">${esc(r.club)}</td>
       <td class="py-2.5 px-3 text-slate-400">${esc(r.competition)}</td>
-      ${[r.apps, r.goals, r.assists, r.yellow, r.red].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === null ? "text-slate-600" : "text-slate-100"}">${esc(v ?? "—")}</td>`).join("")}
+      ${[r.apps, rateVal(r.goals, r.minutes), rateVal(r.assists, r.minutes), rateVal(r.yellow, r.minutes), rateVal(r.red, r.minutes)].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === "—" ? "text-slate-600" : "text-slate-100"}">${esc(v)}</td>`).join("")}
     </tr>`).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Season by season">
       <h3 class="font-display font-bold text-white tracking-wide mb-2">${esc(t("profile.matrix"))}</h3>
@@ -259,20 +345,21 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     root.innerHTML = `<div class="space-y-3.5">
       <a href="#club/${esc(leagueSlug)}/${esc(teamId)}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white border border-white/12 rounded-xl px-3 py-2 hover:border-[#E5B84B]/40 transition"><span aria-hidden="true">←</span> ${esc(team?.name || "Club Hub")}</a>
       <div class="grid lg:grid-cols-5 gap-3.5 items-start">
-        <div class="lg:col-span-3">${identityHtml()}</div>
-        <section class="lg:col-span-2 glass rounded-2xl p-4 pp-enter" aria-label="Position zone">
+        <div class="lg:col-span-3 min-w-0">${identityHtml()}</div>
+        <section class="lg:col-span-2 glass rounded-2xl p-4 pp-enter min-w-0" aria-label="Position zone">
           <h3 class="font-display font-bold text-white tracking-wide mb-2">${esc(t("profile.zone"))}</h3>
-          ${zonePitchSvg(Math.min(3, Math.max(0, posGroup(player))))}
+          ${zonePitchSvg(Math.min(3, Math.max(0, posGroup(player))), secondaryGroups(player, Math.min(3, Math.max(0, posGroup(player)))))}
+          <p class="flex items-center gap-2 text-xs text-slate-400 mt-1.5"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#E5B84B" aria-hidden="true"></span><span>${esc(t("profile.primaryPosition"))}:</span><span class="font-semibold text-slate-100 truncate">${esc(player.position || player.posAbbr || "—")}</span></p>
         </section>
       </div>
       ${careerKpiHtml()}
       <div class="grid lg:grid-cols-5 gap-3.5 items-start">
-        <div class="lg:col-span-3">${matrixHtml()}</div>
-        <div class="lg:col-span-2">${clubContextHtml()}</div>
+        <div class="lg:col-span-3 min-w-0">${matrixHtml()}</div>
+        <div class="lg:col-span-2 min-w-0">${clubContextHtml()}</div>
       </div>
       <div class="grid lg:grid-cols-5 gap-3.5 items-start">
-        <div class="lg:col-span-3" id="pp-radar-wrap">${radarHtml()}</div>
-        <div class="lg:col-span-2">${gameLogHtml()}</div>
+        <div class="lg:col-span-3 min-w-0" id="pp-radar-wrap">${radarHtml()}</div>
+        <div class="lg:col-span-2 min-w-0">${gameLogHtml()}</div>
       </div>
     </div>`;
     buildChart();
@@ -338,11 +425,15 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         const coreResults = await Promise.allSettled(combos.map((c) => getPlayerSeasonStats(c.slug, playerId, c.year, { bypassCache: bypass })));
         if (!mounted || mySeq !== seq) return;
         const appsByCombo = {};
+        const minutesByCombo = {};
         combos.forEach((c, i) => {
           const r = coreResults[i];
           if (r.status === "fulfilled" && r.value) {
             appsByCombo[c.key] = r.value.appearances ?? null;
-            if (i === 0) coreStatsByPlayer[String(playerId)] = r.value;
+            minutesByCombo[c.key] = r.value.minutes ?? r.value.minutesPlayed ?? null;
+            if (!coreStatsByPlayer[String(playerId)] && r.value.appearances !== null && r.value.appearances !== undefined) {
+              coreStatsByPlayer[String(playerId)] = r.value;
+            }
           }
         });
         const sumSplit = (key) => ov.splits.reduce((acc, s) => (s.stats[key] == null ? acc : acc + s.stats[key]), null);
@@ -353,6 +444,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
           assists: sumSplit("goalAssists"),
           yellow: sumSplit("yellowCards"),
           red: sumSplit("redCards"),
+          minutes: (() => { const list = Object.values(minutesByCombo).filter((v) => v !== null && v !== undefined); return list.length ? list.reduce((a, b) => a + b, 0) : (sumSplit("minutesPlayed") ?? sumSplit("minutes")); })(),
         };
         careerRows = [...ov.splits]
           .sort((a, b) => String(b.displayName).localeCompare(String(a.displayName)))
@@ -369,6 +461,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
               assists: s.stats.goalAssists ?? null,
               yellow: s.stats.yellowCards ?? null,
               red: s.stats.redCards ?? null,
+              minutes: byComboCount.get(comboKey) === 1 ? (minutesByCombo[comboKey] ?? s.stats.minutesPlayed ?? s.stats.minutes ?? null) : null,
             };
           });
         // Prime the radar comparison with the teammate's core season stats too.
@@ -384,6 +477,12 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
   }
 
   function onRootClick(e) {
+    const modeBtn = e.target.closest("[data-stats-mode]");
+    if (modeBtn) {
+      const v = modeBtn.dataset.statsMode;
+      if ((v === "total" || v === "per90") && v !== statsMode) { statsMode = v; render(); }
+      return;
+    }
     if (e.target.closest("[data-open-cyber-card]") && player) {
       openCyberCard({
         player,
