@@ -59,6 +59,141 @@ const RADAR_BY_GROUP = {
 const GROUP_LABEL_KEYS = ["groups.gk", "groups.def", "groups.mid", "groups.fwd"];
 const fmtVal = (v) => (v === null || v === undefined ? "—" : String(v));
 
+// --- Player-statistics accuracy helpers (pure, scope-explicit) ---
+// Minimum-minutes qualification for any Per-90 rate: 450 minutes = five full
+// matches. Below one match a single event dominates a rate (one goal in 45'
+// reads as 2.00/90); at 450' one event moves a rate by at most 0.20/90, the
+// smallest sample at which a rate is a statistic rather than an anecdote.
+// Raw totals are ALWAYS shown untouched; only the derived rate is excluded.
+export const PER90_MIN_MINUTES = 450;
+
+/**
+ * Four-state display decision for one stat value.
+ * state "value": genuine value (0 is genuine: "0" total, "0.00" qualified rate)
+ * state "missing": provider omitted/null for this stat
+ * state "unavailable": Per-90 requested but no minutes in the same scope
+ * state "belowMin": minutes exist but < PER90_MIN_MINUTES (rate excluded)
+ */
+export function rateDisplay(stat, minutes, per90) {
+  const statMissing = stat === null || stat === undefined || (typeof stat === "number" && Number.isNaN(stat));
+  if (!per90) return statMissing ? { state: "missing", text: "—" } : { state: "value", text: String(stat) };
+  if (minutes === null || minutes === undefined || (typeof minutes === "number" && Number.isNaN(minutes))) return { state: "unavailable", text: "—" };
+  if (statMissing) return { state: "missing", text: "—" };
+  if (minutes < PER90_MIN_MINUTES) return { state: "belowMin", text: "—" };
+  return { state: "value", text: ((stat / minutes) * 90).toFixed(2) };
+}
+
+/** Sum present values; null only when every input is null (never invents 0). */
+export function sumNullable(values) {
+  let seen = false;
+  let total = 0;
+  for (const v of values) {
+    if (v !== null && v !== undefined && !Number.isNaN(Number(v))) { seen = true; total += Number(v); }
+  }
+  return seen ? total : null;
+}
+
+export function parseSeasonYear(displayName) {
+  const m = String(displayName || "").match(/^(\d{4})/);
+  return m ? Number(m[1]) : null;
+}
+
+function splitSeasonOf(s) {
+  const m = String(s?.displayName || "").match(/^(\d{4}(?:-\d{2})?)/);
+  return { year: parseSeasonYear(s?.displayName), label: m ? m[1] : String(s?.displayName || "") };
+}
+
+function splitValue(s, key) {
+  const v = s?.stats?.[key];
+  return v === undefined ? null : v;
+}
+
+/**
+ * Group provider overview splits into one row per season×competition.
+ * Overview splits are per team×competition (multiple team splits in the same
+ * season+competition = mid-season transfer): their count stats are disjoint
+ * and summed. Appearances/Minutes come ONCE per group from the Core
+ * league-season Total for that exact competition (coreByCombo keyed
+ * `${year}|${leagueSlug}`), falling back to same-split overview fields when
+ * the provider supplies them; Starts stays distinct from Appearances.
+ */
+export function buildPlayerStatRows(splits, teamsById = {}, leaguesById = {}, coreByCombo = {}) {
+  const groups = new Map();
+  for (const s of splits || []) {
+    const { year, label } = splitSeasonOf(s);
+    const competition = leaguesById[String(s.leagueId || "")] || String(s.displayName || "").replace(/^\d{4}(?:-\d{2})?\s*/, "") || s.leagueSlug || "";
+    const compKey = String(s.leagueId || "") || String(s.leagueSlug || "") || competition;
+    const key = `${label}|${compKey}`;
+    if (!groups.has(key)) groups.set(key, { year, season: label, competition, leagueSlug: s.leagueSlug || "", clubs: [], parts: [] });
+    const g = groups.get(key);
+    if (!g.leagueSlug && s.leagueSlug) g.leagueSlug = s.leagueSlug;
+    const club = teamsById[String(s.teamId || "")] || String(s.teamSlug || "").replace(/-/g, " ");
+    if (club && !g.clubs.includes(club)) g.clubs.push(club);
+    g.parts.push(s);
+  }
+  const rows = [...groups.values()].map((g) => {
+    const core = g.year && g.leagueSlug ? coreByCombo[`${g.year}|${g.leagueSlug}`] : null;
+    const coreApps = core && core.appearances !== null && core.appearances !== undefined ? core.appearances : null;
+    const coreMinutes = core ? (core.minutes ?? core.minutesPlayed ?? null) : null;
+    const coreStarts = core && core.starts !== null && core.starts !== undefined ? core.starts : null;
+    return {
+      season: g.season,
+      year: g.year,
+      club: g.clubs.join(" + "),
+      competition: g.competition,
+      leagueSlug: g.leagueSlug,
+      apps: coreApps ?? sumNullable(g.parts.map((s) => splitValue(s, "appearances"))),
+      starts: coreStarts ?? sumNullable(g.parts.map((s) => splitValue(s, "starts"))),
+      minutes: coreMinutes ?? sumNullable(g.parts.map((s) => splitValue(s, "minutesPlayed") ?? splitValue(s, "minutes"))),
+      goals: sumNullable(g.parts.map((s) => splitValue(s, "totalGoals"))),
+      assists: sumNullable(g.parts.map((s) => splitValue(s, "goalAssists"))),
+      yellow: sumNullable(g.parts.map((s) => splitValue(s, "yellowCards"))),
+      red: sumNullable(g.parts.map((s) => splitValue(s, "redCards"))),
+    };
+  });
+  rows.sort((a, b) => ((b.year ?? -1) - (a.year ?? -1)) || String(b.season).localeCompare(String(a.season)) || String(a.competition).localeCompare(String(b.competition)));
+  return rows;
+}
+
+/**
+ * Totals over grouped rows. Count totals sum every row's present values.
+ * Per-90 inputs (rateGoals/...) sum ONLY rows that carry minutes, so the
+ * numerator and denominator always share the same competition scope; a
+ * missing component stat inside that subset makes the rate stat null
+ * (missing), never a partial sum presented as complete.
+ */
+export function aggregatePlayerTotals(rows) {
+  const list = rows || [];
+  const rateRows = list.filter((r) => r.minutes !== null && r.minutes !== undefined);
+  const sumKey = (keyName, subset = list) => sumNullable(subset.map((r) => r[keyName]));
+  const rateStat = (keyName) => {
+    if (!rateRows.length) return null;
+    if (rateRows.some((r) => r[keyName] === null || r[keyName] === undefined)) return null;
+    return rateRows.reduce((acc, r) => acc + Number(r[keyName]), 0);
+  };
+  return {
+    apps: sumKey("apps"),
+    starts: sumKey("starts"),
+    goals: sumKey("goals"),
+    assists: sumKey("assists"),
+    yellow: sumKey("yellow"),
+    red: sumKey("red"),
+    minutes: sumKey("minutes"),
+    rateGoals: rateStat("goals"),
+    rateAssists: rateStat("assists"),
+    rateYellow: rateStat("yellow"),
+    rateRed: rateStat("red"),
+    rateMinutes: rateRows.length ? sumKey("minutes", rateRows) : null,
+    coverage: {
+      rows: list.length,
+      seasons: new Set(list.map((r) => (r.year !== null && r.year !== undefined ? r.year : r.season))).size,
+      competitions: new Set(list.map((r) => r.competition)).size,
+      rowsWithMinutes: rateRows.length,
+      rowsWithApps: list.filter((r) => r.apps !== null && r.apps !== undefined).length,
+    },
+  };
+}
+
 export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
   let player = null;
   let rosterPlayers = [];
@@ -71,8 +206,11 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
   let careerTotals = null;
   let careerRows = [];
   let gameLogRows = [];
-  let latestSeasonYear = null;
-  const coreStatsByPlayer = {}; // playerId -> core season stat map (radar source)
+  // Radar scope: ONE competition+season for BOTH compared players (Core types/1).
+  let radarLeagueSlug = leagueSlug;
+  let radarSeasonYear = null;
+  const radarCoreByScope = new Map(); // `${league}|${year}|${playerId}` -> core stat map
+  const radarKeyFor = (pid) => `${radarLeagueSlug}|${radarSeasonYear}|${pid}`;
   let loading = true;
   let notFound = false;
   let mounted = true;
@@ -144,10 +282,13 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     </section>`;
   }
 
+  // Radar reads ONLY the shared-scope Core cache: both players' axes come
+  // from the same competition+season (never roster splits of unknown scope).
   function statVal(p, key) {
-    const core = coreStatsByPlayer[String(p?.id)];
+    if (!radarSeasonYear || !p?.id) return null;
+    const core = radarCoreByScope.get(radarKeyFor(String(p.id)));
     if (core && core[key] !== null && core[key] !== undefined) return core[key];
-    return p?.stats?.[key]?.value ?? null;
+    return null;
   }
   function statValForDef(p, def) {
     const keys = def.keys || [def.key];
@@ -180,12 +321,17 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
     }
     return out;
   }
-  // Total | Per-90 rate formatting (countable stats only; minutes > 0).
-  function rateVal(v, mins) {
-    if (v === null || v === undefined) return "—";
-    if (statsMode !== "per90") return String(v);
-    if (!mins || mins <= 0) return "—";
-    return (v / (mins / 90)).toFixed(2);
+  // Total | Per-90 display with explicit 4-state distinction (value /
+  // missing / unavailable / below-minimum-minutes); see rateDisplay().
+  function stateTitle(state) {
+    if (state === "missing") return t("profile.valMissing");
+    if (state === "unavailable") return t("profile.valUnavailable");
+    if (state === "belowMin") return t("profile.valBelowMin", { min: PER90_MIN_MINUTES });
+    return "";
+  }
+  function displayStat(stat, mins) {
+    const d = rateDisplay(stat, mins, statsMode === "per90");
+    return { ...d, title: stateTitle(d.state) };
   }
 
   function radarHtml() {
@@ -225,33 +371,47 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
 
   function careerKpiHtml() {
     if (!careerTotals) return "";
-    const mins = careerTotals.minutes;
+    const per90 = statsMode === "per90";
+    // Apps/Starts are counts in both modes (never rate-converted, never conflated).
+    // Rate tiles in Per-90 mode use rate* totals: same-scope rows only (see
+    // aggregatePlayerTotals), with the minimum-minutes gate applied to rateMinutes.
+    const countTile = (v) => (v === null || v === undefined ? { state: "missing", text: "—", title: t("profile.valMissing") } : { state: "value", text: String(v), title: "" });
+    const rateTile = (totalKey, rateKey) => displayStat(per90 ? careerTotals[rateKey] : careerTotals[totalKey], per90 ? careerTotals.rateMinutes : null);
     const items = [
-      ["profile.kpiApps", fmtVal(careerTotals.apps)],
-      ["profile.kpiGoals", rateVal(careerTotals.goals, mins)],
-      ["profile.kpiAssists", rateVal(careerTotals.assists, mins)],
-      ["profile.kpiYellow", rateVal(careerTotals.yellow, mins)],
-      ["profile.kpiRed", rateVal(careerTotals.red, mins)],
-    ].filter(([key, v]) => key === "profile.kpiApps" ? (careerTotals.apps !== null && careerTotals.apps !== undefined) : (v !== null && v !== undefined));
-    if (!items.length) return "";
-    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Career totals">
+      ["profile.kpiApps", countTile(careerTotals.apps)],
+      ["profile.kpiStarts", countTile(careerTotals.starts)],
+      ["profile.kpiGoals", rateTile("goals", "rateGoals")],
+      ["profile.kpiAssists", rateTile("assists", "rateAssists")],
+      ["profile.kpiYellow", rateTile("yellow", "rateYellow")],
+      ["profile.kpiRed", rateTile("red", "rateRed")],
+    ];
+    const cov = careerTotals.coverage;
+    const notes = [t("profile.coverageLine", { rows: cov.rows, seasons: cov.seasons, comps: cov.competitions })];
+    if (per90 && cov.rowsWithMinutes < cov.rows) notes.push(t("profile.rateScopeNote", { a: cov.rowsWithMinutes, b: cov.rows }));
+    if (per90 && careerTotals.rateMinutes !== null && careerTotals.rateMinutes < PER90_MIN_MINUTES) notes.push(t("profile.minMinutesNote", { min: PER90_MIN_MINUTES }));
+    return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Tracked totals">
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <h3 class="font-display font-bold text-white tracking-wide">${esc(t("profile.careerTotals"))}</h3>
         <span class="ml-auto">${statsModeToggleHtml()}</span>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        ${items.map(([key, v]) => `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-3 text-center"><p class="font-display font-bold text-2xl text-white">${esc(v)}</p><p class="text-[10px] font-display uppercase tracking-wider text-slate-500 mt-1">${esc(t(key))}</p></div>`).join("")}
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        ${items.map(([key, d]) => `<div class="bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-3 text-center" ${d.title ? `title="${esc(d.title)}"` : ""}><p class="font-display font-bold text-2xl text-white">${esc(d.text)}</p><p class="text-[10px] font-display uppercase tracking-wider text-slate-500 mt-1">${esc(t(key))}</p></div>`).join("")}
       </div>
+      <p class="text-[11px] text-slate-500 mt-2.5 leading-relaxed">${notes.map((n) => esc(n)).join(" ")}</p>
     </section>`;
   }
 
   function matrixHtml() {
     if (!careerRows.length) return "";
+    const cell = (d) => `<td class="py-2.5 px-3 text-right font-display ${d.state === "value" ? "text-slate-100" : "text-slate-600"}" ${d.title ? `title="${esc(d.title)}"` : ""}>${esc(d.text)}</td>`;
+    const appsCell = (r) => (r.apps === null || r.apps === undefined
+      ? { state: "missing", text: "—", title: t("profile.valMissing") }
+      : { state: "value", text: String(r.apps), title: "" });
     const rows = careerRows.map((r) => `<tr class="border-b border-white/[0.05] last:border-b-0 hover:bg-white/[0.03]">
       <td class="py-2.5 px-3 font-display font-semibold text-white whitespace-nowrap">${esc(r.season)}</td>
       <td class="py-2.5 px-3 text-slate-200">${esc(r.club)}</td>
       <td class="py-2.5 px-3 text-slate-400">${esc(r.competition)}</td>
-      ${[r.apps, rateVal(r.goals, r.minutes), rateVal(r.assists, r.minutes), rateVal(r.yellow, r.minutes), rateVal(r.red, r.minutes)].map((v) => `<td class="py-2.5 px-3 text-right font-display ${v === "—" ? "text-slate-600" : "text-slate-100"}">${esc(v)}</td>`).join("")}
+      ${cell(appsCell(r))}${cell(displayStat(r.goals, r.minutes))}${cell(displayStat(r.assists, r.minutes))}${cell(displayStat(r.yellow, r.minutes))}${cell(displayStat(r.red, r.minutes))}
     </tr>`).join("");
     return `<section class="glass rounded-2xl p-4 sm:p-5 pp-enter" aria-label="Season by season">
       <h3 class="font-display font-bold text-white tracking-wide mb-2">${esc(t("profile.matrix"))}</h3>
@@ -274,7 +434,7 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       return `<li class="flex items-center gap-2.5 py-2 border-b border-white/[0.05] last:border-b-0">
         <span class="text-[11px] font-display text-slate-500 w-[74px] shrink-0">${esc(formatDateLabel(localYYYYMMDDOfISO(g.dateISO) || ""))}</span>
         <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 truncate">${esc(g.atVs === "@" ? t("common.at") : t("common.vs"))} ${esc(g.opponent.name)}</span><span class="block text-[11px] text-slate-500 pp-ltr">${esc(g.score)}${g.leagueName ? ` · ${esc(g.leagueName)}` : ""}</span></span>
-        <span class="text-[11px] font-display text-slate-400 shrink-0">${mins != null ? `${esc(mins)}'` : "—"}</span>
+        <span class="text-[11px] font-display text-slate-400 shrink-0" ${mins != null ? "" : `title="${esc(t("profile.minutesNA"))}"`}>${mins != null ? `${esc(mins)}'` : "—"}</span>
         ${chip("G", g.stats.totalGoals, "text-[#22C55E] border-[#22C55E]/40")}
         ${chip("A", g.stats.goalAssists, "text-[#E5B84B] border-[#E5B84B]/40")}
         ${chip("YC", g.stats.yellowCards, "text-amber-300 border-amber-300/40")}
@@ -413,62 +573,38 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
       gameLogRows = rLog.status === "fulfilled" ? rLog.value : [];
       if (rOverview.status === "fulfilled") {
         const ov = rOverview.value;
-        const byComboCount = new Map();
+        // One Core lookup per actual season×competition combo present in the
+        // provider splits (no arbitrary cap: combos come from the payload).
+        const comboByKey = new Map();
         for (const s of ov.splits) {
-          const y = parseInt(String(s.displayName || "").slice(0, 4), 10);
-          if (!Number.isNaN(y) && s.leagueSlug) byComboCount.set(`${y}|${s.leagueSlug}`, (byComboCount.get(`${y}|${s.leagueSlug}`) || 0) + 1);
+          const y = parseSeasonYear(s.displayName);
+          if (y && s.leagueSlug) comboByKey.set(`${y}|${s.leagueSlug}`, { year: y, slug: s.leagueSlug, key: `${y}|${s.leagueSlug}` });
         }
-        const combos = [...byComboCount.keys()]
-          .map((k) => { const [y, slug] = k.split("|"); return { year: Number(y), slug, key: k }; })
-          .sort((a, b) => b.year - a.year).slice(0, 10);
-        latestSeasonYear = combos[0]?.year || null;
+        const combos = [...comboByKey.values()].sort((a, b) => b.year - a.year);
         const coreResults = await Promise.allSettled(combos.map((c) => getPlayerSeasonStats(c.slug, playerId, c.year, { bypassCache: bypass })));
         if (!mounted || mySeq !== seq) return;
-        const appsByCombo = {};
-        const minutesByCombo = {};
+        const coreByCombo = {};
         combos.forEach((c, i) => {
           const r = coreResults[i];
-          if (r.status === "fulfilled" && r.value) {
-            appsByCombo[c.key] = r.value.appearances ?? null;
-            minutesByCombo[c.key] = r.value.minutes ?? r.value.minutesPlayed ?? null;
-            if (!coreStatsByPlayer[String(playerId)] && r.value.appearances !== null && r.value.appearances !== undefined) {
-              coreStatsByPlayer[String(playerId)] = r.value;
-            }
-          }
+          if (r.status === "fulfilled" && r.value) coreByCombo[c.key] = r.value;
         });
-        const sumSplit = (key) => ov.splits.reduce((acc, s) => (s.stats[key] == null ? acc : acc + s.stats[key]), null);
-        const appsFromCore = Object.values(appsByCombo).filter((v) => v !== null);
-        careerTotals = {
-          apps: appsFromCore.length ? appsFromCore.reduce((a, b) => a + b, 0) : sumSplit("starts"),
-          goals: sumSplit("totalGoals"),
-          assists: sumSplit("goalAssists"),
-          yellow: sumSplit("yellowCards"),
-          red: sumSplit("redCards"),
-          minutes: (() => { const list = Object.values(minutesByCombo).filter((v) => v !== null && v !== undefined); return list.length ? list.reduce((a, b) => a + b, 0) : (sumSplit("minutesPlayed") ?? sumSplit("minutes")); })(),
-        };
-        careerRows = [...ov.splits]
-          .sort((a, b) => String(b.displayName).localeCompare(String(a.displayName)))
-          .map((s) => {
-            const year = parseInt(String(s.displayName || "").slice(0, 4), 10);
-            const comboKey = `${year}|${s.leagueSlug}`;
-            const seasonMatch = String(s.displayName || "").match(/^(\d{4}-\d{2})/);
-            return {
-              season: seasonMatch ? seasonMatch[1] : (s.displayName || ""),
-              club: ov.teamsById[String(s.teamId)] || (s.teamSlug ? s.teamSlug.replace(/-/g, " ") : ""),
-              competition: ov.leaguesById[String(s.leagueId)] || String(s.displayName || "").replace(/^\d{4}-\d{2}\s*/, ""),
-              apps: byComboCount.get(comboKey) === 1 ? (appsByCombo[comboKey] ?? null) : null,
-              goals: s.stats.totalGoals ?? null,
-              assists: s.stats.goalAssists ?? null,
-              yellow: s.stats.yellowCards ?? null,
-              red: s.stats.redCards ?? null,
-              minutes: byComboCount.get(comboKey) === 1 ? (minutesByCombo[comboKey] ?? s.stats.minutesPlayed ?? s.stats.minutes ?? null) : null,
-            };
-          });
-        // Prime the radar comparison with the teammate's core season stats too.
-        if (compareId && latestSeasonYear && !coreStatsByPlayer[String(compareId)]) {
-          const cs = await getPlayerSeasonStats(leagueSlug, compareId, latestSeasonYear, { bypassCache: bypass }).catch(() => null);
+        // Grouped rows carry Apps/Starts/Minutes truthfully (Core Total per
+        // competition applied once per group; Starts never relabelled Apps).
+        careerRows = buildPlayerStatRows(ov.splits, ov.teamsById, ov.leaguesById, coreByCombo);
+        careerTotals = aggregatePlayerTotals(careerRows);
+        // Radar scope: latest season of THIS league when present, else the
+        // latest combo overall — one scope shared by both compared players.
+        const radarCombo = combos.find((c) => c.slug === leagueSlug) || combos[0] || null;
+        radarLeagueSlug = radarCombo?.slug || leagueSlug;
+        radarSeasonYear = radarCombo?.year || null;
+        if (radarCombo && coreByCombo[radarCombo.key]) {
+          radarCoreByScope.set(radarKeyFor(String(playerId)), coreByCombo[radarCombo.key]);
+        }
+        // Prime the radar comparison with the teammate's same-scope stats.
+        if (compareId && radarSeasonYear && !radarCoreByScope.has(radarKeyFor(String(compareId)))) {
+          const cs = await getPlayerSeasonStats(radarLeagueSlug, compareId, radarSeasonYear, { bypassCache: bypass }).catch(() => null);
           if (!mounted || mySeq !== seq) return;
-          if (cs) coreStatsByPlayer[String(compareId)] = cs;
+          if (cs) radarCoreByScope.set(radarKeyFor(String(compareId)), cs);
         }
       }
     }
@@ -503,10 +639,10 @@ export function mountPlayerProfile(root, leagueSlug, teamId, playerId) {
         buildChart();
       };
       rebuild();
-      if (compareId && latestSeasonYear && !coreStatsByPlayer[String(compareId)]) {
-        const cs = await getPlayerSeasonStats(leagueSlug, compareId, latestSeasonYear).catch(() => null);
+      if (compareId && radarSeasonYear && !radarCoreByScope.has(radarKeyFor(String(compareId)))) {
+        const cs = await getPlayerSeasonStats(radarLeagueSlug, compareId, radarSeasonYear).catch(() => null);
         if (!mounted) return;
-        if (cs) coreStatsByPlayer[String(compareId)] = cs;
+        if (cs) radarCoreByScope.set(radarKeyFor(String(compareId)), cs);
         rebuild();
       }
     }

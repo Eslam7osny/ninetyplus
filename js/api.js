@@ -1376,19 +1376,47 @@ export async function getPlayerOverview(leagueSlug, athleteId, bypassCacheOrOpts
   const splits = (stats.splits || []).map((s) => {
     const map = {};
     (s.stats || []).forEach((v, i) => { if (names[i]) map[names[i]] = statNum({ value: v }); });
-    return { displayName: s.displayName || "", teamId: String(s.teamId || ""), leagueSlug: s.leagueSlug || "", leagueId: String(s.leagueId || ""), stats: map };
+    return { displayName: s.displayName || "", teamId: String(s.teamId || ""), teamSlug: s.teamSlug || "", leagueSlug: s.leagueSlug || "", leagueId: String(s.leagueId || ""), stats: map };
   });
   return { names, splits, teamsById, leaguesById };
 }
 
-/** Core per-season athlete statistics (types/1) flattened to a stat map. */
+/**
+ * Core per-season athlete statistics (types/1) flattened to a stat map.
+ * Verified payload shape (Haaland eng.1 2026; Rashford eng.1 2024 — the
+ * transferred player): statistics/0 returns a single Total split object
+ * { id:0, name:"Total", type:"total", categories:[...] } aggregating all teams
+ * in that league-season. If an array of splits is ever returned: a lone
+ * "total" split wins (sub-splits then add nothing and would double-count);
+ * with no total split the disjoint per-team sub-splits are summed key-wise
+ * (null-aware: present values sum, all-null stays null); with several totals
+ * the one carrying the most minutes is the most complete and is used alone.
+ */
 export async function getPlayerSeasonStats(leagueSlug, athleteId, seasonYear, bypassCacheOrOpts = {}) {
   const year = Number(seasonYear);
   if (!year) return {};
   const json = await fetchJson(`${CORE_BASE}/v2/sports/soccer/leagues/${leagueSlug}/seasons/${year}/types/1/athletes/${athleteId}/statistics/0`, toOpts(bypassCacheOrOpts));
   const splits = json?.splits;
-  const first = Array.isArray(splits) ? splits[0] : splits;
-  return flattenStatsCategories(first?.categories);
+  const list = Array.isArray(splits) ? splits : splits ? [splits] : [];
+  if (!list.length) return {};
+  const isTotalSplit = (sp) => ["total"].includes(String(sp?.type || "").toLowerCase()) || String(sp?.name || "").toLowerCase() === "total";
+  const totals = list.filter(isTotalSplit);
+  if (totals.length === 1) return flattenStatsCategories(totals[0]?.categories);
+  if (totals.length > 1) {
+    const minutesOf = (sp) => {
+      const flat = flattenStatsCategories(sp?.categories);
+      return flat.minutes ?? flat.minutesPlayed ?? flat.appearances ?? 0;
+    };
+    return flattenStatsCategories(totals.reduce((best, sp) => (minutesOf(sp) > minutesOf(best) ? sp : best), totals[0])?.categories);
+  }
+  const out = {};
+  for (const sp of list) {
+    for (const [key, value] of Object.entries(flattenStatsCategories(sp?.categories))) {
+      if (value === null || value === undefined) { if (!(key in out)) out[key] = null; continue; }
+      out[key] = (out[key] ?? 0) + value;
+    }
+  }
+  return out;
 }
 
 /** Web gamelog: latest season's matches with per-game stats, newest first. */
